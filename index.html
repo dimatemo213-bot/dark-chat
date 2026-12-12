@@ -1739,7 +1739,7 @@
       <option value="32768">32K</option><option value="65536">64K</option><option value="128000">128K</option>
       <option value="256000">256K</option><option value="512000">512K</option><option value="1000000">1M</option>
     </select>
-    <div class="fHint">Определяет, сколько переписки и памяти можно передавать модели повествования. Выбирай не больше лимита модели.</div>
+    <div class="fHint">Определяет, сколько переписки и памяти можно передавать модели повествования. «Авто» распознаёт размер из названия модели, если он указан; иначе использует 128K. Выбирай не больше реального лимита модели.</div>
 
     <div class="fLabel" style="margin-top:18px;color:#d9bdff;">Модель памяти (отдельно от повествования)</div>
     <div class="fHint">Эта модель используется для анализа истории, создания сводок и обновления архива. Повествование продолжает использовать основной API выше.</div>
@@ -1759,7 +1759,7 @@
       <option value="32768">32K</option><option value="65536">64K</option><option value="128000">128K</option>
       <option value="256000">256K</option><option value="512000">512K</option><option value="1000000">1M</option>
     </select>
-    <div class="fHint">Отдельный лимит для анализа и обслуживания архива памяти.</div>
+    <div class="fHint">Отдельный лимит для анализа и обслуживания архива. «Авто» распознаёт размер из названия модели, если он указан; иначе использует 128K.</div>
 
     <div class="fLabel" data-lng="epUrl">URL конечной точки</div>
     <input class="fInput" id="baseUrlInput" spellcheck="false" placeholder="https://openrouter.ai/api/v1/">
@@ -3673,8 +3673,11 @@
     const mem = chatMemory(c);
     if (mem.length < 12) return;
     let budget = 0, used = 0;
-    try { budget = contextBudget(); used = estimateUsage(c); } catch (e) { return; }
-    if (!(budget > 0) || used / budget < 0.95) return;
+    try {
+      budget = memoryContextBudget();
+      used = estimateTextTokens(mem.map((e) => memTag(e) + (e.text || "")).join("\n"));
+    } catch (e) { return; }
+    if (!(budget > 0) || used / budget < 0.72) return;
     c._pruning = true;
     try { c._pruningAt = Date.now(); } catch (e) {}
     try { if (!document.getElementById("memOverlay").hidden) renderMem(); } catch (e) {}
