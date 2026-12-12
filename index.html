@@ -1203,7 +1203,7 @@
   .memDate { flex: 1 1 100%; font-size: 11px; color: #7f89ad; }
   .memDate small { opacity: .55; font-weight: 400; }
   .memEmpty { font-size: 12.5px; color: #6d7490; text-align: center; padding: 14px 0 4px; }
-  .memTabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0 4px; }
+  .memOverview { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:6px; margin:10px 0; }\n  .memStat { min-width:0; background:#0e1220; border:1px solid #232b49; border-radius:8px; padding:8px 5px; text-align:center; }\n  .memStat b { display:block; color:#e2e6f5; font-size:17px; }\n  .memStat span { display:block; color:#7f89ad; font-size:10px; white-space:nowrap; }\n  .memTools { display:flex; gap:7px; margin:8px 0; }\n  .memTools input,.memTools select { min-width:0; flex:1; background:#0b0e17; border:1px solid #252d4a; border-radius:7px; color:#e2e6f5; font-size:12px; padding:8px; }\n  .memTools select { flex:0 1 42%; }\n  @media(max-width:420px){ .memOverview{grid-template-columns:repeat(3,minmax(0,1fr));}.memTools{flex-direction:column}.memTools select{flex-basis:auto} }\n  .memTabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0 4px; }
   .memTabs button { background: #0e1220; border: 1px solid #232b49; color: #aeb6d8; font-size: 12px; border-radius: 8px; padding: 6px 10px; cursor: pointer; }
   .memTabs button.on { background: #24305a; color: #fff; border-color: #3b4a7d; }
   .memBranch { font-size: 11px; color: #7f89ad; font-weight: 400; }
@@ -1595,6 +1595,8 @@
     <div class="bSec" data-lng="memGeneral">ОБЩАЯ ПАМЯТЬ</div>
     <div class="bHint" id="memPruning" data-lng="memPruning" hidden>Идёт умная чистка памяти: ИИ внимательно проверяет каждую запись, историю сюжета не трогает…</div>
     <div class="bHint"><span data-lng="memSub">Память этой ветки. Архив защищён: подтверждённое и важное не удаляется, а помечается спорным.</span> <span id="memBranch" class="memBranch"></span></div>
+    <div class="memOverview" id="memOverview"><div class="memStat"><b id="memStatEvents">0</b><span>событий</span></div><div class="memStat"><b id="memStatImportant">0</b><span>важных</span></div><div class="memStat"><b id="memStatDisputed">0</b><span>спорных</span></div><div class="memStat"><b id="memStatRelations">0</b><span>связей</span></div><div class="memStat"><b id="memStatKnowledge">0</b><span>знаний</span></div></div>
+    <div class="memTools"><input id="memSearch" type="search" placeholder="Поиск по общей памяти…" autocomplete="off"><select id="memFilter" aria-label="Фильтр событий"><option value="all">Все записи</option><option value="important">Важные события</option><option value="disputed">Спорные события</option></select></div>
     <div id="memTabs" class="memTabs">
       <button type="button" data-mtab="working" data-lng="memTabWorking">Рабочая</button>
       <button type="button" data-mtab="archive" data-lng="memTabArchive">Архив</button>
@@ -3947,9 +3949,12 @@
     const cardCount = (lore.instr || []).length + (lore.world || []).length + (c.desc ? 1 : 0);
     const msgCount = (c.messages || []).length;
     const eventCount = memEvents.length;
+    const importantCount = memEvents.filter((e) => (+e.importance || 3) >= 4).length;
+    const disputedCount = memEvents.filter((e) => e.veracity === "contradicted" || e.veracity === "disputed").length;
     const relationCount = (bm && bm.relations || []).length;
     const knowledgeCount = Object.values((bm && bm.knowledge) || {}).reduce((n, a) => n + (Array.isArray(a) ? a.length : 0), 0);
     const worldBits = bm && bm.world ? [bm.world.place, bm.world.time, bm.world.note].filter(Boolean).length + Object.keys(bm.world.items || {}).length + Object.keys(bm.world.places || {}).length : 0;
+    setText("memStatEvents", eventCount); setText("memStatImportant", importantCount); setText("memStatDisputed", disputedCount); setText("memStatRelations", relationCount); setText("memStatKnowledge", knowledgeCount);
     setText("storyContextInfo", "Генератор получает инструкции, последние реплики и подготовленную справку модели памяти. Полный архив и все карточки напрямую не дублируются.");
     setText("memoryContextInfo", "Источники: " + msgCount + " сообщений · " + cardCount + " карточек/правил · " + eventCount + " событий · " + relationCount + " связей · " + knowledgeCount + " знаний · " + worldBits + " записей состояния мира.");
     const storyStatus = document.getElementById("storyContextStatus"), memoryStatus = document.getElementById("memoryContextStatus");
@@ -4027,7 +4032,7 @@
         });
       }
       evs.forEach((e) => {
-        const d = document.createElement("div"); d.className = "memItem";
+        const d = document.createElement("div"); d.className = "memItem"; d.dataset.veracity = e.veracity || "unknown"; d.dataset.importance = String(+e.importance || 3);
         const meta = document.createElement("div"); meta.className = "memMeta";
         meta.textContent = e.id + (e.when ? " · " + e.when : "") + (e.place ? " · " + e.place : "") + " · ★" + (e.importance || 3);
         const badge = document.createElement("span"); badge.className = "memBadge"; badge.textContent = e.veracity || "unknown";
@@ -4112,6 +4117,25 @@
       });
     }
     document.getElementById("memEmpty").hidden = box.children.length > 0;
+    const search = document.getElementById("memSearch"), filter = document.getElementById("memFilter");
+    const applyMemView = () => {
+      const q = String(search && search.value || "").trim().toLocaleLowerCase();
+      const f = String(filter && filter.value || "all"); let visible = 0;
+      Array.from(box.children).forEach((el) => {
+        if (!el.classList.contains("memItem")) return;
+        const isArchiveEvent = el.dataset.veracity !== undefined;
+        const matchText = !q || (el.textContent || "").toLocaleLowerCase().includes(q);
+        const matchFilter = f === "all" || (isArchiveEvent && (f === "important" ? (+el.dataset.importance || 3) >= 4 : el.dataset.veracity === "contradicted" || el.dataset.veracity === "disputed"));
+        el.hidden = !(matchText && matchFilter); if (!el.hidden) visible++;
+      });
+      const empty = document.getElementById("memEmpty");
+      if (empty) { empty.hidden = visible > 0 || (!box.children.length && false); if (q || f !== "all") { empty.hidden = false; empty.textContent = visible ? "" : "По заданному поиску или фильтру ничего не найдено."; } else { empty.hidden = box.children.length > 0; empty.textContent = "В этом разделе пока нет записей."; } }
+    };
+    if (search && !search.dataset.bound) { search.addEventListener("input", applyMemView); search.dataset.bound = "1"; }
+    if (filter && !filter.dataset.bound) { filter.addEventListener("change", applyMemView); filter.dataset.bound = "1"; }
+    if (search) search.value = search.value || "";
+    if (filter && _memTab !== "archive" && filter.value !== "all") filter.value = "all";
+    applyMemView();
   }
   function openMem() {
     renderMem();
