@@ -3178,6 +3178,10 @@
   function applyStructuredMemory(c, bid, data, eventId) {
     if (!c || !data || typeof data !== "object") return false;
     const bm = branchMem(c, bid); if (!bm) return false;
+    bm.world = bm.world || { place: "", time: "", items: {}, places: {}, note: "" };
+    bm.world.items = bm.world.items || {}; bm.world.places = bm.world.places || {};
+    bm.working = bm.working || { summary: "", goals: [], openQuestions: [], lastTouched: "" };
+    bm.relations = bm.relations || []; bm.knowledge = bm.knowledge || {};
     let changed = false;
     const addUnique = (arr, value, max) => {
       const v = String(value || "").trim().slice(0, 300);
@@ -5600,7 +5604,11 @@
         try {
           extractStructuredMemory(targetC, targetBranch, targetPlayerText, reply).then((structured) => {
             if (!structured) return;
-            try { applyStructuredMemory(targetC, targetBranch, structured, ev && ev.id || ""); } catch (e4) {}
+            try {
+              const liveBm = branchMem(targetC, targetBranch);
+              const sourceEvent = liveBm && (liveBm.events || []).find((x) => x && x.msgIdx === targetReplyIdx && x.source === "ai-summary");
+              applyStructuredMemory(targetC, targetBranch, structured, sourceEvent && sourceEvent.id || "");
+            } catch (e4) {}
           }).catch(() => {});
         } catch (e3) {}
         saveChats();
