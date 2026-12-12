@@ -1370,6 +1370,75 @@
     cursor: pointer;
   }
   #saveProfileBtn:hover { background: #344064; }
+
+  /* ===== Единый аккуратный интерфейс вкладок и мобильных экранов ===== */
+  :root { color-scheme: dark; }
+  button, input, select, textarea { -webkit-tap-highlight-color: transparent; }
+  button { touch-action: manipulation; }
+  .navBtn, .loreTabs button, .loreSubTabs button, .memTabs button {
+    min-height: 38px;
+    transition: background .16s ease, border-color .16s ease, color .16s ease;
+  }
+  .navBtn { border-radius: 10px; }
+  .loreTabs { min-width: 0; }
+  .loreTabs button { min-width: 0; white-space: nowrap; }
+  .loreSubTabs { border-bottom: 1px solid var(--bg-ter,#232b49); gap: 8px; }
+  .loreSubTabs button { min-height: 40px; }
+  .memTabs { gap: 7px; }
+  .memTabs button { min-height: 36px; }
+  .memTools input:focus, .memTools select:focus, #loreSearchInput:focus,
+  .fInput:focus, .fTextarea:focus {
+    outline: 2px solid rgba(105,132,220,.45);
+    outline-offset: 1px;
+    border-color: #5369a8;
+  }
+  .memStat { min-height: 58px; display:flex; flex-direction:column; justify-content:center; }
+  .memStat span { overflow:hidden; text-overflow:ellipsis; }
+  #setModal, #branchModal, #sampModal, #themeModal, #memModal {
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+  }
+  #setHead, #branchHead, #sampHead, #memHead {
+    position: sticky; top: -1px; z-index: 4;
+    background: inherit; padding: 2px 0 10px;
+  }
+  #updatesView, #gamesView, #homeView { scroll-behavior: smooth; }
+  .updCard, .gCard, .presetCard { transition: border-color .16s ease, transform .16s ease; }
+  @media (max-width: 760px) {
+    #side { gap: 7px; }
+    #sideNav { gap: 6px; }
+    .navBtn { min-height: 42px; padding: 8px 6px; font-size: 12px; }
+    #sideFooter { max-width: none; width: 100%; }
+    #settingsBtn { justify-content:center; min-height:40px; }
+    #loreSide { padding: 12px; gap: 10px; }
+    #loreHead, .loreHead { padding-top: max(4px, env(safe-area-inset-top)); }
+    #gamesGrid { gap: 9px; }
+    #gamesGrid .gCard { height: 220px; }
+    #updatesView { padding: 14px; }
+    #setOverlay, #branchOverlay, #sampOverlay, #themeOverlay {
+      padding: max(8px, env(safe-area-inset-top)) 8px max(8px, env(safe-area-inset-bottom));
+      align-items: flex-end;
+    }
+    #setModal, #branchModal, #sampModal, #themeModal {
+      width: 100%; max-width: 100%; max-height: 94dvh;
+      border-radius: 16px 16px 10px 10px;
+      padding: 15px 14px calc(14px + env(safe-area-inset-bottom));
+    }
+  }
+  @media (max-width: 420px) {
+    .memOverview { grid-template-columns: repeat(3,minmax(0,1fr)); }
+    .memTabs { flex-wrap: nowrap; overflow-x: auto; padding: 2px 0 7px; scrollbar-width: thin; }
+    .memTabs button { flex: 0 0 auto; white-space: nowrap; }
+    .memTools { flex-direction: column; }
+    .memTools select { flex-basis: auto; width: 100%; }
+    #gamesGrid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+    #gamesGrid .gCard { height: 195px; }
+    #homeView { padding: 14px 12px; }
+    .loreTabs button { font-size: 12px; padding-inline: 3px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; }
+  }
 </style>
 </head>
 <body>
@@ -1485,7 +1554,7 @@
       <button id="loreCollapse" type="button"><span data-ic="panelRight"></span></button>
       <div class="loreTabs">
         <button id="loreTabCards" type="button" class="on" data-lng="cards">Карточки</button>
-        <button id="loreTabMap" type="button" disabled><span data-lng="mapTab">Карта</span> <span class="wipBadge" data-lng="mapWip">в разработке</span></button>
+        <button id="loreTabMap" type="button" disabled hidden aria-hidden="true"></button>
         <button id="loreTabSettings" type="button" data-lng="settings">Настройки</button>
       </div>
     </div>
