@@ -3843,7 +3843,13 @@
     const cards = [];
     if (c.desc) cards.push("Описание мира: " + c.desc);
     (lore.instr || []).forEach((x) => { if (x && (x.name || x.text)) cards.push("Правило: " + [x.name, x.text].filter(Boolean).join(" — ")); });
-    (lore.world || []).forEach((x) => { if (x && (x.name || x.text)) cards.push("Карточка: " + [x.name, x.text, x.trig].filter(Boolean).join(" | ")); });
+    const triggerHistory = (Array.isArray(history) ? history : (c.messages || [])).slice(-24).map((m) => String((m && m.text) || "").toLowerCase()).join("\n");
+    const activeWorldCards = computeFiredWorld(c, triggerHistory).fired;
+    (lore.world || []).forEach((x) => {
+      if (x && (x.name || x.text) && activeWorldCards.has(x)) {
+        cards.push("Активная карточка мира: " + [x.name, x.text].filter(Boolean).join(" — ") + (x.trig ? " [Триггеры: " + x.trig + "]" : ""));
+      }
+    });
     const working = bm && bm.working ? bm.working : {};
     const events = bm && Array.isArray(bm.events) ? memoryEventsForContext(bm.events) : chatMemory(c);
     const archive = [];
@@ -4345,24 +4351,35 @@
   function computeFiredWorld(c, histText) {
     const lore = (c && c.lore) || { world: [] };
     const worldAll = (lore.world || []).filter((x) => x && (x.name || x.text));
+    const haystack = String(histText || "").toLowerCase();
     const fired = new Set();
     worldAll.forEach((x) => {
       const tl = trigListOf(x);
-      if (!tl.length) return; /* без триггеров — карточка не работает */
-      if (tl.includes("мир") || tl.includes("mir") || trigsMatchIn(tl, histText)) fired.add(x); /* триггер «мир» — всегда в контексте */
+      if (!tl.length) return; /* без триггеров — карточка выключена */
+      if (tl.some((t) => t === "мир" || t === "mir") || trigsMatchIn(tl, haystack)) fired.add(x);
     });
-    /* цепочки: в описании сработавшей карточки встретился триггер другой — подтягиваем и её (до 5 кругов, с защитой от циклов) */
-    for (let round = 0; round < 5; round++) {
+    /*
+      Цепочки триггеров: после активации карточки проверяем её название,
+      содержимое И список её собственных триггеров. Поэтому триггер,
+      указанный внутри списка триггеров активной карточки, тоже может
+      активировать следующую карточку. Повторяем до полного завершения
+      цепочки; Set защищает от циклов A -> B -> A.
+    */
+    for (let round = 0; round < worldAll.length; round++) {
       let added = false;
-      worldAll.forEach((x) => {
-        if (fired.has(x)) return;
+      for (const x of worldAll) {
+        if (fired.has(x)) continue;
         const tl = trigListOf(x);
-        if (!tl.length) return;
+        if (!tl.length) continue;
         for (const f of fired) {
-          const hay = ((f.name || "") + "\n" + (f.text || "")).toLowerCase();
-          if (trigsMatchIn(tl, hay)) { fired.add(x); added = true; break; }
+          const hay = [f.name || "", f.text || "", f.trig || ""].join("\n").toLowerCase();
+          if (trigsMatchIn(tl, hay)) {
+            fired.add(x);
+            added = true;
+            break;
+          }
         }
-      });
+      }
       if (!added) break;
     }
     return { worldAll, fired };
