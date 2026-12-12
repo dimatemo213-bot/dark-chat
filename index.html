@@ -2991,7 +2991,7 @@
       const mm = memoryModelConfig();
       const ep = mm.ep;
       const model = mm.model;
-      if (!ep || !(ep.key || /pollinations/i.test(ep.baseURL || "") || /free/i.test(ep.name || ""))) return fb;
+      if (!ep || !(set.memoryKey || /pollinations/i.test(ep.baseURL || "") || /free/i.test(ep.name || ""))) return fb;
       const url = endpointUrl(ep);
       if (!url) return fb;
       const headers = { "Content-Type": "application/json" };
@@ -3351,7 +3351,7 @@
       const mm = memoryModelConfig();
       const ep = mm.ep;
       const model = mm.model;
-      if (!ep || !(ep.key || /pollinations/i.test(ep.baseURL || "") || /free/i.test(ep.name || ""))) return null;
+      if (!ep || !(set.memoryKey || /pollinations/i.test(ep.baseURL || "") || /free/i.test(ep.name || ""))) return null;
       const url = endpointUrl(ep);
       if (!url || !list.length) return null;
       const numbered = list.map((e, i) => (i + 1) + ". " + memTag(e) + String((e && e.text) || "").slice(0, 600)).join("\n");
@@ -3561,7 +3561,7 @@
       const mm = memoryModelConfig();
       const ep = mm.ep;
       const model = mm.model;
-      if (!ep || !(ep.key || /pollinations/i.test(ep.baseURL || "") || /free/i.test(ep.name || ""))) return null;
+      if (!ep || !(set.memoryKey || /pollinations/i.test(ep.baseURL || "") || /free/i.test(ep.name || ""))) return null;
       const url = endpointUrl(ep);
       if (!url || !bm.events.length) return null;
       const numbered = bm.events.map((e) => e.id + ". [" + (e.veracity || "unknown") + "/★" + (e.importance || 3) + "]" + (e.when ? " (" + e.when + ")" : "") + " " + String(e.text || "").slice(0, 500)).join("\n");
