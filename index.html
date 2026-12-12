@@ -1183,6 +1183,11 @@
   .memCtxStats b { color: #f0f2ff; font-size: 13px; }
   .memCtxLabel { display: block; font-size: 11px; color: #b7c0dd; margin: 5px 0; }
   .memCtxCard .fInput { font-size: 12px; padding: 8px; }
+  .memCtxDetails { color: #aeb8d3; font-size: 10px; line-height: 1.55; margin-top: 8px; min-height: 45px; }
+  .memCtxStatus { display: inline-flex; align-items: center; margin-top: 8px; padding: 4px 7px; border-radius: 6px; background: #182438; color: #a9d8b2; font-size: 9px; line-height: 1.35; }
+  .memCtxCard.memory .memCtxStatus { background: #281d38; color: #d3b1f4; }
+  .memCtxStatus.warn { background: #3a2c19; color: #f0c77e; }
+  .memCtxStatus.bad { background: #3a2026; color: #ffabb4; }
   .memCtxCard .bHint { font-size: 10px; line-height: 1.4; margin-top: 7px; }
   .memCtxFoot { margin: 0 0 12px; font-size: 10px; }
   @media (max-width: 540px) { .memCtxGrid { grid-template-columns: 1fr; } }
@@ -1568,7 +1573,8 @@
           <option value="32768">32K</option><option value="65536">64K</option><option value="128000">128K</option>
           <option value="256000">256K</option><option value="512000">512K</option><option value="1000000">1M</option>
         </select>
-        <div class="bHint">Краткая справка от модели памяти, текущие реплики и инструкции для генерации повествования.</div>
+        <div class="memCtxDetails" id="storyContextInfo">Оценка системных инструкций, последних реплик и подготовленной справки памяти.</div>
+        <div class="memCtxStatus" id="storyContextStatus">Оценка входного контекста</div>
       </section>
       <section class="memCtxCard memory">
         <div class="memCtxTitle">МОДЕЛЬ ПАМЯТИ</div>
@@ -1581,7 +1587,8 @@
           <option value="32768">32K</option><option value="65536">64K</option><option value="128000">128K</option>
           <option value="256000">256K</option><option value="512000">512K</option><option value="1000000">1M</option>
         </select>
-        <div class="bHint">Полная история чата, карточки мира, правила и архив событий, передаваемые модели памяти для анализа.</div>
+        <div class="memCtxDetails" id="memoryContextInfo">История, карточки, правила, состояние мира, связи, знания и архив.</div>
+        <div class="memCtxStatus" id="memoryContextStatus">Состав данных памяти</div>
       </section>
     </div>
     <div class="bHint memCtxFoot">Значения — рабочие бюджеты приложения. Фактический максимум ограничен моделью и API провайдера. «Авто» определяет контекст по названию модели, если размер указан.</div>
@@ -3936,6 +3943,19 @@
     setText("memoryMemPct", (memPct < 10 ? memPct.toFixed(1) : Math.round(memPct)) + "%");
     setText("storyMemTokens", used.toLocaleString("ru-RU") + " / " + budget.toLocaleString("ru-RU") + " токенов");
     setText("memoryMemTokens", memUsed.toLocaleString("ru-RU") + " / " + memBudget.toLocaleString("ru-RU") + " токенов");
+    const lore = c.lore || { instr: [], world: [] };
+    const cardCount = (lore.instr || []).length + (lore.world || []).length + (c.desc ? 1 : 0);
+    const msgCount = (c.messages || []).length;
+    const eventCount = memEvents.length;
+    const relationCount = (bm && bm.relations || []).length;
+    const knowledgeCount = Object.values((bm && bm.knowledge) || {}).reduce((n, a) => n + (Array.isArray(a) ? a.length : 0), 0);
+    const worldBits = bm && bm.world ? [bm.world.place, bm.world.time, bm.world.note].filter(Boolean).length + Object.keys(bm.world.items || {}).length + Object.keys(bm.world.places || {}).length : 0;
+    setText("storyContextInfo", "Генератор получает инструкции, последние реплики и подготовленную справку модели памяти. Полный архив и все карточки напрямую не дублируются.");
+    setText("memoryContextInfo", "Источники: " + msgCount + " сообщений · " + cardCount + " карточек/правил · " + eventCount + " событий · " + relationCount + " связей · " + knowledgeCount + " знаний · " + worldBits + " записей состояния мира.");
+    const storyStatus = document.getElementById("storyContextStatus"), memoryStatus = document.getElementById("memoryContextStatus");
+    const setStatus = (el, pct, label) => { if (!el) return; el.classList.toggle("warn", pct >= 75 && pct < 95); el.classList.toggle("bad", pct >= 95); el.textContent = label; };
+    setStatus(storyStatus, storyPct, storyPct >= 95 ? "Высокая загрузка · возможна обрезка" : storyPct >= 75 ? "Контекст заполнен более чем на 75%" : "Оценка: справка памяти добавляется при генерации");
+    setStatus(memoryStatus, memPct, memPct >= 95 ? "Источник превышает бюджет · будет сокращён" : memPct >= 75 ? "Большой объём данных · проверь размер" : "История и долговременная память учитываются отдельно");
     const storyModel = activeModel(), memoryModel = memoryModelConfig();
     setText("storyContextModel", storyModel && storyModel.model ? (storyModel.model.label || storyModel.model.id) : "Основная модель");
     setText("memoryContextModel", memoryModel && memoryModel.model ? (memoryModel.model.label || memoryModel.model.id) : "Модель памяти");
