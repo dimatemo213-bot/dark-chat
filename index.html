@@ -763,7 +763,24 @@
     justify-content: space-between;
     margin-bottom: 12px;
   }
-  #setHead .t { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 650; color: #e4e8f5; }
+  #setHead .t {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 8px;
+    flex: 1 1 auto;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    line-height: 1.35;
+    text-align: left;
+    font-size: 15px;
+    font-weight: 650;
+    color: #e4e8f5;
+  }
+  #setHead .t [data-ic] { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 18px; width: 18px; height: 18px; }
+  #setHead .t [data-lng="yourProfile"] { display: inline-block; line-height: 1.35; white-space: nowrap; }
+  #setClose { flex: 0 0 auto; align-self: center; margin: 0 0 0 12px; }
   #setClose {
     background: transparent;
     border: 0;
