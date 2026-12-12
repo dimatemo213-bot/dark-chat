@@ -1170,6 +1170,22 @@
   #memClose { background: transparent; border: 0; color: #c9cede; cursor: pointer; padding: 4px 8px; border-radius: 8px; }
   #memClose:hover { background: #1f2540; }
   #memClose .svgIc { width: 14px; height: 14px; }
+  .memCtxGrid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 4px 0 12px; }
+  .memCtxCard { min-width: 0; background: #0e1220; border: 1px solid #293451; border-radius: 10px; padding: 11px; }
+  .memCtxCard.memory { border-color: #49365f; }
+  .memCtxTitle { font-size: 10px; font-weight: 800; letter-spacing: .09em; color: #a9b8e9; margin-bottom: 5px; }
+  .memCtxCard.memory .memCtxTitle { color: #d3a9ff; }
+  .memCtxModel { color: #dfe5fa; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 10px; }
+  .memCtxMeter { height: 7px; background: #080b14; border-radius: 8px; overflow: hidden; border: 1px solid #26304a; }
+  .memCtxMeter > div { height: 100%; width: 0; background: linear-gradient(90deg,#4c9a67,#a2d58d); border-radius: inherit; transition: width .25s ease; }
+  .memCtxCard.memory .memCtxMeter > div { background: linear-gradient(90deg,#7650a8,#c39aef); }
+  .memCtxStats { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px; align-items: baseline; margin: 7px 0 10px; color: #aab4d4; font-size: 10px; }
+  .memCtxStats b { color: #f0f2ff; font-size: 13px; }
+  .memCtxLabel { display: block; font-size: 11px; color: #b7c0dd; margin: 5px 0; }
+  .memCtxCard .fInput { font-size: 12px; padding: 8px; }
+  .memCtxCard .bHint { font-size: 10px; line-height: 1.4; margin-top: 7px; }
+  .memCtxFoot { margin: 0 0 12px; font-size: 10px; }
+  @media (max-width: 540px) { .memCtxGrid { grid-template-columns: 1fr; } }
   .memWrap { display: flex; gap: 16px; align-items: stretch; }
   .memBarCol { display: flex; flex-direction: column; align-items: center; gap: 8px; }
   .memBarTrack { width: 18px; height: 150px; background: #0b0e17; border: 1px solid #252d4a; border-radius: 9px; position: relative; overflow: hidden; }
@@ -1540,16 +1556,35 @@
 <div id="memOverlay" hidden>
   <div id="memModal" role="dialog" aria-label="memory">
     <div id="memHead"><span data-lng="memTitle">Память и контекст</span><button id="memClose" type="button"><span data-ic="x"></span></button></div>
-    <div class="memWrap">
-      <div class="memBarCol">
-        <div class="memBarTrack"><div class="memBarFill" id="memFill"></div></div>
-        <div class="memPct" id="memPct">0%</div>
-      </div>
-      <div class="memInfo">
-        <div class="memUsed"><span id="memTokens">0</span> <span data-lng="tokens">токенов</span></div>
-        <div class="bHint" data-lng="memHint">Примерная оценка: 1 токен ≈ 4 символа. Учитываются системный промпт, история, карточки и общая память.</div>
-      </div>
+    <div class="memCtxGrid">
+      <section class="memCtxCard">
+        <div class="memCtxTitle">ПОВЕСТВОВАНИЕ</div>
+        <div class="memCtxModel" id="storyContextModel">Основная модель</div>
+        <div class="memCtxMeter"><div id="storyMemFill"></div></div>
+        <div class="memCtxStats"><b id="storyMemPct">0%</b><span id="storyMemTokens">0 / 128 000 токенов</span></div>
+        <label class="memCtxLabel" for="storyContextSel">Размер контекста</label>
+        <select class="fInput" id="storyContextSel">
+          <option value="auto">Авто — по модели</option><option value="8192">8K</option><option value="16384">16K</option>
+          <option value="32768">32K</option><option value="65536">64K</option><option value="128000">128K</option>
+          <option value="256000">256K</option><option value="512000">512K</option><option value="1000000">1M</option>
+        </select>
+        <div class="bHint">История чата, системные инструкции, карточки и память, передаваемые модели повествования.</div>
+      </section>
+      <section class="memCtxCard memory">
+        <div class="memCtxTitle">МОДЕЛЬ ПАМЯТИ</div>
+        <div class="memCtxModel" id="memoryContextModel">Отдельная модель памяти</div>
+        <div class="memCtxMeter"><div id="memoryMemFill"></div></div>
+        <div class="memCtxStats"><b id="memoryMemPct">0%</b><span id="memoryMemTokens">0 / 128 000 токенов</span></div>
+        <label class="memCtxLabel" for="memoryContextSel">Размер контекста</label>
+        <select class="fInput" id="memoryContextSel">
+          <option value="auto">Авто — по модели</option><option value="8192">8K</option><option value="16384">16K</option>
+          <option value="32768">32K</option><option value="65536">64K</option><option value="128000">128K</option>
+          <option value="256000">256K</option><option value="512000">512K</option><option value="1000000">1M</option>
+        </select>
+        <div class="bHint">Архив событий и сведения, используемые при анализе и обновлении памяти.</div>
+      </section>
     </div>
+    <div class="bHint memCtxFoot">Значения — рабочие бюджеты приложения. Фактический максимум ограничен моделью и API провайдера. «Авто» определяет контекст по названию модели, если размер указан.</div>
     <div class="bSec" data-lng="memGeneral">ОБЩАЯ ПАМЯТЬ</div>
     <div class="bHint" id="memPruning" data-lng="memPruning" hidden>Идёт умная чистка памяти: ИИ внимательно проверяет каждую запись, историю сюжета не трогает…</div>
     <div class="bHint"><span data-lng="memSub">Память этой ветки. Архив защищён: подтверждённое и важное не удаляется, а помечается спорным.</span> <span id="memBranch" class="memBranch"></span></div>
@@ -1733,14 +1768,6 @@
       <input class="fInput" id="apiKeyInput" type="password" placeholder="вставь ключ…" autocomplete="off" spellcheck="false">
       <button class="eyeBtn" id="eyeBtn" type="button" title="показать/скрыть"><span data-ic="eye"></span></button>
     </div>
-    <div class="fLabel">Размер контекста повествования</div>
-    <select class="fInput" id="storyContextSel">
-      <option value="auto">Авто — по модели</option><option value="8192">8K</option><option value="16384">16K</option>
-      <option value="32768">32K</option><option value="65536">64K</option><option value="128000">128K</option>
-      <option value="256000">256K</option><option value="512000">512K</option><option value="1000000">1M</option>
-    </select>
-    <div class="fHint">Определяет, сколько переписки и памяти можно передавать модели повествования. «Авто» распознаёт размер из названия модели, если он указан; иначе использует 128K. Выбирай не больше реального лимита модели.</div>
-
     <div class="fLabel" style="margin-top:18px;color:#d9bdff;">Модель памяти (отдельно от повествования)</div>
     <div class="fHint">Эта модель используется для анализа истории, создания сводок и обновления архива. Повествование продолжает использовать основной API выше.</div>
     <div class="fLabel">API для памяти</div>
@@ -1753,14 +1780,6 @@
       <button class="eyeBtn" id="memoryEyeBtn" type="button" title="показать/скрыть"><span data-ic="eye"></span></button>
     </div>
     <div class="fHint">Ключ хранится отдельно в настройках браузера и не заменяет основной ключ.</div>
-    <div class="fLabel">Размер контекста памяти</div>
-    <select class="fInput" id="memoryContextSel">
-      <option value="auto">Авто — по модели</option><option value="8192">8K</option><option value="16384">16K</option>
-      <option value="32768">32K</option><option value="65536">64K</option><option value="128000">128K</option>
-      <option value="256000">256K</option><option value="512000">512K</option><option value="1000000">1M</option>
-    </select>
-    <div class="fHint">Отдельный лимит для анализа и обслуживания архива. «Авто» распознаёт размер из названия модели, если он указан; иначе использует 128K.</div>
-
     <div class="fLabel" data-lng="epUrl">URL конечной точки</div>
     <input class="fInput" id="baseUrlInput" spellcheck="false" placeholder="https://openrouter.ai/api/v1/">
     <div class="fHint">OpenAI SDK style base URL (.../v1) or the full chat/completions URL — both work</div>
@@ -3809,6 +3828,18 @@
       if (fill) fill.style.height = "1.5%";
       if (pct) pct.textContent = "0%";
       if (tokens) tokens.textContent = "Нет активного чата";
+      ["storyMemFill","memoryMemFill"].forEach((id) => { const el = document.getElementById(id); if (el) el.style.width = "0%"; });
+      ["storyMemPct","memoryMemPct"].forEach((id) => { const el = document.getElementById(id); if (el) el.textContent = "0%"; });
+      const sb = contextBudget(), mb = memoryContextBudget(), sm = activeModel(), mm = memoryModelConfig();
+      const st = document.getElementById("storyMemTokens"), mt = document.getElementById("memoryMemTokens");
+      if (st) st.textContent = "0 / " + sb.toLocaleString("ru-RU") + " токенов";
+      if (mt) mt.textContent = "0 / " + mb.toLocaleString("ru-RU") + " токенов";
+      const smn = document.getElementById("storyContextModel"), mmn = document.getElementById("memoryContextModel");
+      if (smn) smn.textContent = sm && sm.model ? (sm.model.label || sm.model.id) : "Основная модель";
+      if (mmn) mmn.textContent = mm && mm.model ? (mm.model.label || mm.model.id) : "Модель памяти";
+      const scs = document.getElementById("storyContextSel"), mcs = document.getElementById("memoryContextSel");
+      if (scs) scs.value = String(set.storyContextTokens || "auto");
+      if (mcs) mcs.value = String(set.memoryContextTokens || "auto");
       if (branch) branch.textContent = "";
       if (list) list.innerHTML = "";
       if (empty) { empty.hidden = false; empty.textContent = "Создайте или выберите чат, чтобы просматривать его память и контекст."; }
@@ -3827,10 +3858,31 @@
     if (pr) pr.hidden = !c._pruning;
     const used = estimateUsage(c);
     const budget = contextBudget();
-    const pct = Math.min(100, (used / budget) * 100);
-    document.getElementById("memFill").style.height = Math.max(pct, 1.5) + "%";
-    document.getElementById("memPct").textContent = (pct < 10 ? pct.toFixed(1) : Math.round(pct)) + "%";
-    document.getElementById("memTokens").textContent = used.toLocaleString("ru-RU") + " " + T("memOf") + " " + budget.toLocaleString("ru-RU");
+    const storyPct = Math.min(100, (used / budget) * 100);
+    const memEvents = (bm && Array.isArray(bm.events)) ? bm.events : legacy;
+    const memWorking = bm && bm.working ? bm.working : {};
+    const memText = memEvents.map((e) => memTag(e) + (e.text || "")).join("\n") + "\n" +
+      String(memWorking.summary || "") + "\n" + (memWorking.goals || []).join("\n") + "\n" + (memWorking.openQuestions || []).join("\n");
+    const memUsed = estimateTextTokens(memText);
+    const memBudget = memoryContextBudget();
+    const memPct = Math.min(100, (memUsed / memBudget) * 100);
+    const setMeter = (id, value) => { const el = document.getElementById(id); if (el) el.style.width = Math.max(value, 0.5) + "%"; };
+    const setText = (id, value) => { const el = document.getElementById(id); if (el) el.textContent = value; };
+    setMeter("storyMemFill", storyPct); setMeter("memoryMemFill", memPct);
+    setText("storyMemPct", (storyPct < 10 ? storyPct.toFixed(1) : Math.round(storyPct)) + "%");
+    setText("memoryMemPct", (memPct < 10 ? memPct.toFixed(1) : Math.round(memPct)) + "%");
+    setText("storyMemTokens", used.toLocaleString("ru-RU") + " / " + budget.toLocaleString("ru-RU") + " токенов");
+    setText("memoryMemTokens", memUsed.toLocaleString("ru-RU") + " / " + memBudget.toLocaleString("ru-RU") + " токенов");
+    const storyModel = activeModel(), memoryModel = memoryModelConfig();
+    setText("storyContextModel", storyModel && storyModel.model ? (storyModel.model.label || storyModel.model.id) : "Основная модель");
+    setText("memoryContextModel", memoryModel && memoryModel.model ? (memoryModel.model.label || memoryModel.model.id) : "Модель памяти");
+    const storyCtxSel = document.getElementById("storyContextSel"), memoryCtxSel = document.getElementById("memoryContextSel");
+    if (storyCtxSel) storyCtxSel.value = String(set.storyContextTokens || "auto");
+    if (memoryCtxSel) memoryCtxSel.value = String(set.memoryContextTokens || "auto");
+    const oldFill = document.getElementById("memFill"), oldPct = document.getElementById("memPct"), oldTokens = document.getElementById("memTokens");
+    if (oldFill) oldFill.style.height = Math.max(storyPct, 1.5) + "%";
+    if (oldPct) oldPct.textContent = (storyPct < 10 ? storyPct.toFixed(1) : Math.round(storyPct)) + "%";
+    if (oldTokens) oldTokens.textContent = used.toLocaleString("ru-RU") + " " + T("memOf") + " " + budget.toLocaleString("ru-RU");
     document.querySelectorAll("#memTabs button").forEach((b) => {
       b.classList.toggle("on", b.dataset.mtab === _memTab);
       b.onclick = () => { _memTab = b.dataset.mtab; renderMem(); };
