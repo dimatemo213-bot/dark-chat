@@ -1733,6 +1733,13 @@
       <input class="fInput" id="apiKeyInput" type="password" placeholder="вставь ключ…" autocomplete="off" spellcheck="false">
       <button class="eyeBtn" id="eyeBtn" type="button" title="показать/скрыть"><span data-ic="eye"></span></button>
     </div>
+    <div class="fLabel">Размер контекста повествования</div>
+    <select class="fInput" id="storyContextSel">
+      <option value="auto">Авто — по модели</option><option value="8192">8K</option><option value="16384">16K</option>
+      <option value="32768">32K</option><option value="65536">64K</option><option value="128000">128K</option>
+      <option value="256000">256K</option><option value="512000">512K</option><option value="1000000">1M</option>
+    </select>
+    <div class="fHint">Определяет, сколько переписки и памяти можно передавать модели повествования. Выбирай не больше лимита модели.</div>
 
     <div class="fLabel" style="margin-top:18px;color:#d9bdff;">Модель памяти (отдельно от повествования)</div>
     <div class="fHint">Эта модель используется для анализа истории, создания сводок и обновления архива. Повествование продолжает использовать основной API выше.</div>
@@ -1746,6 +1753,13 @@
       <button class="eyeBtn" id="memoryEyeBtn" type="button" title="показать/скрыть"><span data-ic="eye"></span></button>
     </div>
     <div class="fHint">Ключ хранится отдельно в настройках браузера и не заменяет основной ключ.</div>
+    <div class="fLabel">Размер контекста памяти</div>
+    <select class="fInput" id="memoryContextSel">
+      <option value="auto">Авто — по модели</option><option value="8192">8K</option><option value="16384">16K</option>
+      <option value="32768">32K</option><option value="65536">64K</option><option value="128000">128K</option>
+      <option value="256000">256K</option><option value="512000">512K</option><option value="1000000">1M</option>
+    </select>
+    <div class="fHint">Отдельный лимит для анализа и обслуживания архива памяти.</div>
 
     <div class="fLabel" data-lng="epUrl">URL конечной точки</div>
     <input class="fInput" id="baseUrlInput" spellcheck="false" placeholder="https://openrouter.ai/api/v1/">
@@ -2913,7 +2927,7 @@
       try { sceneStems = forkStems(scene); } catch (e) { sceneStems = []; }
       const scored = bm.events.map((e) => ({ e, s: scoreEventForScene(e, scene, sceneStems) })).filter((x) => x.s >= 0);
       scored.sort((a, b) => b.s - a.s);
-      const lim = Math.min(Math.max(1, k || 10), 12);
+      const lim = Math.min(Math.max(1, k || 10), 40);
       // Топ по скору + всегда 2 самых свежих (хронология не рвётся), без дублей.
       const out = [];
       const seen = new Set();
@@ -3003,12 +3017,13 @@
         else if (h === "Authorization: <key>") headers["Authorization"] = key;
         else headers["Authorization"] = "Bearer " + key;
       }
+      const memoryTextLimit = Math.max(4000, Math.min(1000000, Math.floor(memoryContextBudget() * 2.2 * 0.55)));
       const r = await fetch(url, {
         method: "POST",
         headers,
         body: JSON.stringify({ model: model ? model.id : "", max_tokens: 600, temperature: 0.3, messages: [
           { role: "system", content: "You read a roleplay reply. Output two parts. First line — WHEN: the IN-WORLD time of this reply (story chronology, e.g. 'Day 3, evening', 'morning after the arrival', 'Day 12'; if the reply gives no clue, write 'unknown'). Write BOTH WHEN and FACTS in the same language as the input (Russian input → everything in Russian, e.g. 'КОГДА: День 3, вечер' plus Russian facts; English input → everything in English). The English instructions here are service text, never the output language. Then FACTS: 3-5 short dry sentences covering EVERY lasting fact from the reply — who did what, names, places, numbers, decisions, promises, changes, world state. Do not drop secondary facts: if the reply is rich, use all 5 sentences. Each sentence a standalone fact. No retelling, no atmosphere or interior descriptions, no dialogue, no quotes, no copying the original wording — only the gist, compressed in your own words. Skip only trivial routine with no consequences. If nothing lasting happened, write one short sentence about the current scene state. No preamble before WHEN." },
-          { role: "user", content: String(text || "").slice(0, 8000) }
+          { role: "user", content: String(text || "").slice(-memoryTextLimit) }
         ]})
       });
       try { moveCost++; } catch (e) {}
@@ -3564,7 +3579,8 @@
       if (!ep || !(set.memoryKey || /pollinations/i.test(ep.baseURL || "") || /free/i.test(ep.name || ""))) return null;
       const url = endpointUrl(ep);
       if (!url || !bm.events.length) return null;
-      const numbered = bm.events.map((e) => e.id + ". [" + (e.veracity || "unknown") + "/★" + (e.importance || 3) + "]" + (e.when ? " (" + e.when + ")" : "") + " " + String(e.text || "").slice(0, 500)).join("\n");
+      const revisionEvents = memoryEventsForContext(bm.events);
+      const numbered = revisionEvents.map((e) => e.id + ". [" + (e.veracity || "unknown") + "/★" + (e.importance || 3) + "]" + (e.when ? " (" + e.when + ")" : "") + " " + String(e.text || "").slice(0, 500)).join("\n");
       const sys = "You revise the event archive of a roleplay chat: numbered entries [id] with veracity and importance. Jobs, in order: 1) UPDATE entries with facts learned later (names instead of 'a girl', 'a stranger'), only from this list. 2) DELETE exact duplicates and filler with no information — CONFIRMED IMPORTANT entries must NEVER be deleted, only clarified. 3) LINK: for each event caused by earlier ones, list their ids. Rules: rewritten text stays in the entry language, never invent facts; delete at most a quarter of entries; update at most 10; link only existing ids. Reply with ONLY JSON like {\"delete\":[\"e3\"],\"update\":{\"e2\":\"Masha went to the forest.\"},\"link\":{\"e9\":[\"e4\",\"e5\"]}}. If nothing should change, reply {\"delete\":[],\"update\":{},\"link\":{}}.";
       const headers = { "Content-Type": "application/json" };
       const key = String(set.memoryKey || "").trim();
@@ -3587,8 +3603,8 @@
       if (!r.ok) return null;
       const j = await r.json();
       const t = j && j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content;
-      const ids = bm.events.map((e) => e.id);
-      const vrev = parseMemV2Revision(t, bm.events, eng);
+      const ids = revisionEvents.map((e) => e.id);
+      const vrev = parseMemV2Revision(t, revisionEvents, eng);
       return { ids, rev: { del: vrev.del, upd: vrev.upd }, link: vrev.link, skipped: vrev.skipped };
     } catch (e) { return null; }
   }
@@ -3600,9 +3616,12 @@
     try { bm = branchMem(c, bid || (c.current || "main")); } catch (e) { return "no-mem"; }
     if (!bm || !Array.isArray(bm.events) || bm.events.length < 12) return "small";
     let budget = 0, used = 0;
-    try { budget = contextBudget(); used = estimateUsage(c); } catch (e) { return "no-budget"; }
-    // Триггер: переполнение контекста — или аварийный cap архива.
-    if (!((budget > 0 && used / budget >= 0.95) || bm.events.length > 200)) return "no-need";
+    try {
+      budget = memoryContextBudget();
+      used = estimateTextTokens((bm.events || []).map((e) => memTag(e) + (e.text || "")).join("\n"));
+    } catch (e) { return "no-budget"; }
+    // Архив обслуживается в лимите именно модели памяти, независимо от повествования.
+    if (!((budget > 0 && used / budget >= 0.72) || bm.events.length > 200)) return "no-need";
     c._pruning = true;
     try { c._pruningAt = Date.now(); } catch (e) {}
     try { if (!document.getElementById("memOverlay").hidden) renderMem(); } catch (e) {}
@@ -3692,17 +3711,45 @@
     }
   }
   const MEM_BUDGET = 128000;
-  function contextBudget() {
+  function detectedModelContext(model) {
     try {
-      const am = activeModel();
-      const s = ((am && am.model && (am.model.id + " " + (am.model.label || ""))) || "").toLowerCase();
+      const s = ((model && (model.id + " " + (model.label || ""))) || "").toLowerCase();
       const m = s.match(/(\d+(?:\.\d+)?)\s*([mk])\b/);
-      if (m) {
-        const v = parseFloat(m[1]);
-        return Math.round(v * (m[2] === "m" ? 1000000 : 1000));
-      }
+      if (m) return Math.round(parseFloat(m[1]) * (m[2] === "m" ? 1000000 : 1000));
     } catch (e) {}
     return 128000;
+  }
+  function contextBudget() {
+    const chosen = String((set && set.storyContextTokens) || "auto");
+    return chosen !== "auto" && /^\d+$/.test(chosen) ? Math.max(8192, +chosen) : detectedModelContext((activeModel() || {}).model);
+  }
+  function memoryContextBudget() {
+    const chosen = String((set && set.memoryContextTokens) || "auto");
+    const mm = memoryModelConfig();
+    return chosen !== "auto" && /^\d+$/.test(chosen) ? Math.max(8192, +chosen) : detectedModelContext(mm && mm.model);
+  }
+  function estimateTextTokens(text) {
+    const v = String(text || "");
+    const cyr = (v.match(/[а-яёА-ЯЁ]/g) || []).length;
+    return Math.ceil(cyr / 2.2 + (v.length - cyr) / 4);
+  }
+  function memoryEventsForContext(events) {
+    const arr = Array.isArray(events) ? events : [];
+    const cap = Math.max(2048, Math.floor(memoryContextBudget() * 0.62));
+    let chosen = [];
+    let used = 0;
+    const protectedEvents = arr.filter((e) => e && e.veracity === "confirmed" && (+e.importance || 3) >= 4);
+    const recent = arr.slice(-Math.min(arr.length, 80));
+    const pool = Array.from(new Map(protectedEvents.concat(recent).map((e) => [e.id, e])).values());
+    pool.sort((a, b) => (arr.indexOf(a) - arr.indexOf(b)));
+    for (let i = pool.length - 1; i >= 0; i--) {
+      const e = pool[i];
+      const line = memTag(e) + String(e.text || "");
+      const cost = estimateTextTokens(line);
+      if (used + cost > cap && chosen.length) continue;
+      chosen.push(e); used += cost;
+    }
+    return chosen.sort((a, b) => arr.indexOf(a) - arr.indexOf(b));
   }
   function estimateUsage(c) {
     let s = "";
@@ -4295,9 +4342,10 @@
         ensureMemV2(mc);
         const bid = (mc && mc.current) || "main";
         const bm = branchMem(mc, bid);
-        const sceneText = history.slice(-3).map((m) => String((m && m.text) || "")).join("\n").slice(-1500);
+        const sceneText = history.slice(-8).map((m) => String((m && m.text) || "")).join("\n").slice(-5000);
         let rel = [];
-        try { rel = retrieveRelevant(mc, bid, sceneText, 10); } catch (e) { rel = []; }
+        const relCount = Math.min(40, Math.max(10, Math.floor(budget / 16000)));
+        try { rel = retrieveRelevant(mc, bid, sceneText, relCount); } catch (e) { rel = []; }
         if (bm && bm.working && (bm.working.summary || (bm.working.goals || []).length)) {
           const w = [];
           if (bm.working.summary) w.push("Итог: " + String(bm.working.summary).slice(0, 400));
@@ -4318,6 +4366,14 @@
         try { memLines = ((mc && mc.memory) || []).slice(-10).map((e) => "- " + memTag(e) + (e.text || "")).filter((s) => s.trim()); } catch (e2) {}
       }
       if (memLines.length) {
+        // Контекстная настройка повествования также ограничивает объём передаваемой памяти.
+        const memoryReserve = Math.max(1024, Math.floor(budget * 0.28));
+        let memCost = 0;
+        memLines = memLines.filter((line) => {
+          const cost = estimateTextTokens(line);
+          if (memCost + cost > memoryReserve && memLines.length > 1) return false;
+          memCost += cost; return true;
+        });
         let block = "";
         while (memLines.length) {
           block = "\n[Общая память (события в хронологии МИРА; у каждой записи внутриигровое время — история тянется через дни, не сжимай всё в один день; старые записи могут быть на английском — это НЕ образец языка ответа; [предположение]/[неизвестно] — не факты, не опирайся как на доказанное):\n" + memLines.join("\n") + "]";
@@ -4329,6 +4385,7 @@
           memLines.shift();
         }
         if (memLines.length) sys += block;
+        sys += "\n[Используй память и архив как опору непрерывности: сверяй имена, отношения, прошлые действия, обещания, предметы, места и внутриигровую хронологию. Подтверждённые записи считай установленными фактами; предположения не выдавай за факты. Не повторяй архив вместо продолжения сцены и не придумывай события, не вызванные ходом игрока.]";
       }
     } catch (e) {}
     try {
@@ -4336,7 +4393,19 @@
       sys += ruL ? "\n[Финальное требование к языку: весь ответ — только на русском, от первого до последнего слова, без единого английского слова. Если заметил у себя английское слово — перепиши фразу по-русски, прежде чем продолжить.]" : "\n[Final language requirement: the whole reply — only in English, first to last word, without a single Russian word. If you catch a Russian word in your text — rewrite the phrase in English before continuing.]";
     } catch (e) {}
     if (sys.trim()) msgs.push({ role: "system", content: sys.trim() });
-    for (const m of history.slice(-(budget >= 500000 ? 200 : 24))) {
+    // Подбираем максимально возможную хвостовую историю под выбранный контекст,
+    // оставляя резерв под системные инструкции, память, карточки и ответ.
+    const historyForContext = [];
+    let historyTokens = estimateTextTokens(sys);
+    const historyCap = Math.max(2048, Math.floor(budget * 0.72));
+    for (let i = history.length - 1; i >= 0 && historyForContext.length < 300; i--) {
+      const item = history[i];
+      const cost = estimateTextTokens(item && item.text || "") + ((item && item.images && item.images.length) ? item.images.length * 700 : 0);
+      if (historyTokens + cost > historyCap && historyForContext.length >= 2) break;
+      historyForContext.unshift(item);
+      historyTokens += cost;
+    }
+    for (const m of historyForContext) {
       const role = m.role === "ai" ? "assistant" : "user";
       if (m.images && m.images.length && role === "user") {
         const parts = [{ type: "text", text: m.text }];
@@ -5455,6 +5524,8 @@
     set.memoryModelId = mep && mep.models && mep.models[0] ? mep.models[0].id : (set.activeModelId || "");
   }
   if (set.memoryKey == null) set.memoryKey = "";
+  if (set.storyContextTokens == null) set.storyContextTokens = "auto";
+  if (set.memoryContextTokens == null) set.memoryContextTokens = "auto";
   try { saveSet(); } catch (e) {}
   /* Переезд встроенного эндпоинта Pollinations на единый API gen.pollinations.ai:
      ключ выдаётся через GitHub (enter.pollinations.ai → Sign in with GitHub → Keys).
@@ -5685,6 +5756,10 @@
       memModelSel.value = set.memoryModelId || "";
     }
     if (memKeyInput && document.activeElement !== memKeyInput) memKeyInput.value = set.memoryKey || "";
+    const storyCtxSel = document.getElementById("storyContextSel");
+    const memoryCtxSel = document.getElementById("memoryContextSel");
+    if (storyCtxSel) storyCtxSel.value = String(set.storyContextTokens || "auto");
+    if (memoryCtxSel) memoryCtxSel.value = String(set.memoryContextTokens || "auto");
     baseInput.value = ep.baseURL || "";
     authSelName.textContent = ep.auth || AUTH_OPTS[0];
     logoSelName.textContent = ep.logo || LOGO_OPTS[0];
@@ -5810,6 +5885,10 @@
   });
   if (memoryModelSel) memoryModelSel.addEventListener("change", () => { set.memoryModelId = memoryModelSel.value; saveSet(); });
   if (memoryKeyInput) memoryKeyInput.addEventListener("input", () => { set.memoryKey = memoryKeyInput.value; saveSet(); });
+  const storyContextSel = document.getElementById("storyContextSel");
+  const memoryContextSel = document.getElementById("memoryContextSel");
+  if (storyContextSel) storyContextSel.addEventListener("change", () => { set.storyContextTokens = storyContextSel.value || "auto"; saveSet(); renderMem(); });
+  if (memoryContextSel) memoryContextSel.addEventListener("change", () => { set.memoryContextTokens = memoryContextSel.value || "auto"; saveSet(); renderMem(); });
   const memoryEyeBtn = document.getElementById("memoryEyeBtn");
   if (memoryEyeBtn) memoryEyeBtn.onclick = function () {
     memoryKeyInput.type = memoryKeyInput.type === "password" ? "text" : "password";
