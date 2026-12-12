@@ -1734,6 +1734,19 @@
       <button class="eyeBtn" id="eyeBtn" type="button" title="показать/скрыть"><span data-ic="eye"></span></button>
     </div>
 
+    <div class="fLabel" style="margin-top:18px;color:#d9bdff;">Модель памяти (отдельно от повествования)</div>
+    <div class="fHint">Эта модель используется для анализа истории, создания сводок и обновления архива. Повествование продолжает использовать основной API выше.</div>
+    <div class="fLabel">API для памяти</div>
+    <select class="fInput" id="memoryEndpointSel"></select>
+    <div class="fLabel">Модель памяти</div>
+    <select class="fInput" id="memoryModelSel"></select>
+    <div class="fLabel">Второй API Key (память)</div>
+    <div class="keyWrap">
+      <input class="fInput" id="memoryKeyInput" type="password" placeholder="ключ для модели памяти…" autocomplete="off" spellcheck="false">
+      <button class="eyeBtn" id="memoryEyeBtn" type="button" title="показать/скрыть"><span data-ic="eye"></span></button>
+    </div>
+    <div class="fHint">Ключ хранится отдельно в настройках браузера и не заменяет основной ключ.</div>
+
     <div class="fLabel" data-lng="epUrl">URL конечной точки</div>
     <input class="fInput" id="baseUrlInput" spellcheck="false" placeholder="https://openrouter.ai/api/v1/">
     <div class="fHint">OpenAI SDK style base URL (.../v1) or the full chat/completions URL — both work</div>
@@ -2975,14 +2988,14 @@
   async function summarizeReply(text) {
     const fb = { when: "", text: factFallback(text) };
     try {
-      const am = activeModel();
-      const ep = (am && am.ep) || activeEndpoint();
-      const model = (am && am.model) || (ep && ep.models[0]);
+      const mm = memoryModelConfig();
+      const ep = mm.ep;
+      const model = mm.model;
       if (!ep || !(ep.key || /pollinations/i.test(ep.baseURL || "") || /free/i.test(ep.name || ""))) return fb;
       const url = endpointUrl(ep);
       if (!url) return fb;
       const headers = { "Content-Type": "application/json" };
-      const key = (ep.key || "").trim();
+      const key = String(set.memoryKey || "").trim();
       if (key) {
         const h = ep.auth || "Authorization: Bearer <key>";
         if (h.indexOf("api-key") === 0) headers["api-key"] = key;
@@ -3335,9 +3348,9 @@
   }
   async function aiReviseMemory(list, eng) {
     try {
-      const am = activeModel();
-      const ep = (am && am.ep) || activeEndpoint();
-      const model = (am && am.model) || (ep && ep.models[0]);
+      const mm = memoryModelConfig();
+      const ep = mm.ep;
+      const model = mm.model;
       if (!ep || !(ep.key || /pollinations/i.test(ep.baseURL || "") || /free/i.test(ep.name || ""))) return null;
       const url = endpointUrl(ep);
       if (!url || !list.length) return null;
@@ -3350,7 +3363,7 @@
         "The [when] stamps are IN-WORLD story dates (fixed metadata) — do not touch, move or repeat them, only the entry text changes. " +
         "Reply with ONLY JSON like {\"delete\":[3,7],\"update\":{\"2\":\"Masha went to the forest. She took a basket.\"}}. If nothing should change, reply {\"delete\":[],\"update\":{}}.";
       const headers = { "Content-Type": "application/json" };
-      const key = (ep.key || "").trim();
+      const key = String(set.memoryKey || "").trim();
       if (key) {
         const a = ep.auth || "Authorization: Bearer <key>";
         if (a.indexOf("api-key") === 0) headers["api-key"] = key;
@@ -3545,16 +3558,16 @@
   }
   async function aiReviseMemV2(bm, eng) {
     try {
-      const am = activeModel();
-      const ep = (am && am.ep) || activeEndpoint();
-      const model = (am && am.model) || (ep && ep.models[0]);
+      const mm = memoryModelConfig();
+      const ep = mm.ep;
+      const model = mm.model;
       if (!ep || !(ep.key || /pollinations/i.test(ep.baseURL || "") || /free/i.test(ep.name || ""))) return null;
       const url = endpointUrl(ep);
       if (!url || !bm.events.length) return null;
       const numbered = bm.events.map((e) => e.id + ". [" + (e.veracity || "unknown") + "/★" + (e.importance || 3) + "]" + (e.when ? " (" + e.when + ")" : "") + " " + String(e.text || "").slice(0, 500)).join("\n");
       const sys = "You revise the event archive of a roleplay chat: numbered entries [id] with veracity and importance. Jobs, in order: 1) UPDATE entries with facts learned later (names instead of 'a girl', 'a stranger'), only from this list. 2) DELETE exact duplicates and filler with no information — CONFIRMED IMPORTANT entries must NEVER be deleted, only clarified. 3) LINK: for each event caused by earlier ones, list their ids. Rules: rewritten text stays in the entry language, never invent facts; delete at most a quarter of entries; update at most 10; link only existing ids. Reply with ONLY JSON like {\"delete\":[\"e3\"],\"update\":{\"e2\":\"Masha went to the forest.\"},\"link\":{\"e9\":[\"e4\",\"e5\"]}}. If nothing should change, reply {\"delete\":[],\"update\":{},\"link\":{}}.";
       const headers = { "Content-Type": "application/json" };
-      const key = (ep.key || "").trim();
+      const key = String(set.memoryKey || "").trim();
       if (key) {
         const a = ep.auth || "Authorization: Bearer <key>";
         if (a.indexOf("api-key") === 0) headers["api-key"] = key;
@@ -3736,7 +3749,26 @@
   }
   function renderMem() {
     const c = active();
-    if (!c) return;
+    if (!c) {
+      const fill = document.getElementById("memFill");
+      const pct = document.getElementById("memPct");
+      const tokens = document.getElementById("memTokens");
+      const branch = document.getElementById("memBranch");
+      const list = document.getElementById("memList");
+      const empty = document.getElementById("memEmpty");
+      if (fill) fill.style.height = "1.5%";
+      if (pct) pct.textContent = "0%";
+      if (tokens) tokens.textContent = "Нет активного чата";
+      if (branch) branch.textContent = "";
+      if (list) list.innerHTML = "";
+      if (empty) { empty.hidden = false; empty.textContent = "Создайте или выберите чат, чтобы просматривать его память и контекст."; }
+      document.querySelectorAll("#memTabs button").forEach((b) => { b.disabled = true; });
+      const clearBtn = document.getElementById("memClear"); if (clearBtn) clearBtn.disabled = true;
+      return;
+    }
+    document.querySelectorAll("#memTabs button").forEach((b) => { b.disabled = false; });
+    const clearBtn = document.getElementById("memClear"); if (clearBtn) clearBtn.disabled = false;
+    const emptyEl = document.getElementById("memEmpty"); if (emptyEl) emptyEl.textContent = "Пока пусто — краткие итоги ответов появятся здесь.";
     try { ensureMemV2(c); } catch (e) {}
     const bid = c.current || "main";
     const bm = (typeof branchMem === "function") ? branchMem(c, bid) : null;
@@ -5416,6 +5448,14 @@
   let set = null;
   try { set = JSON.parse(localStorage.getItem(SET_KEY) || "null"); } catch (e) { set = null; }
   if (!set || !set.endpoints) { set = defaultSettings(); saveSet(); }
+  // Независимая конфигурация модели памяти. Старые настройки сохраняются без изменений.
+  if (!set.memoryEndpointId || !set.endpoints.some((e) => e && e.id === set.memoryEndpointId)) set.memoryEndpointId = set.activeEndpointId;
+  if (!set.memoryModelId) {
+    const mep = set.endpoints.find((e) => e && e.id === set.memoryEndpointId) || set.endpoints[0];
+    set.memoryModelId = mep && mep.models && mep.models[0] ? mep.models[0].id : (set.activeModelId || "");
+  }
+  if (set.memoryKey == null) set.memoryKey = "";
+  try { saveSet(); } catch (e) {}
   /* Переезд встроенного эндпоинта Pollinations на единый API gen.pollinations.ai:
      ключ выдаётся через GitHub (enter.pollinations.ai → Sign in with GitHub → Keys).
      Трогаем только нетронутый дефолт, свои URL пользователей не меняем. */
@@ -5475,6 +5515,16 @@
   function syncModelToEndpoint() {
     const ep = activeEndpoint();
     set.activeModelId = (ep && ep.models[0] && ep.models[0].id) || "";
+  }
+  function memoryModelConfig() {
+    const ep = set.endpoints.find((e) => e && e.id === set.memoryEndpointId) || activeEndpoint();
+    let model = null;
+    (ep && ep.models || []).some((m) => {
+      if (m && m.id === set.memoryModelId) { model = m; return true; }
+      return false;
+    });
+    if (!model && ep && ep.models && ep.models.length) model = ep.models[0];
+    return { ep, model };
   }
   function activeModel() {    const all = allModels();
     let f = all.find((m) => m.id === set.activeModelId);
@@ -5615,6 +5665,26 @@
     const ep = activeEndpoint();
     apiSelName.textContent = ep.name;
     keyInput.value = ep.key || "";
+    const memEpSel = document.getElementById("memoryEndpointSel");
+    const memModelSel = document.getElementById("memoryModelSel");
+    const memKeyInput = document.getElementById("memoryKeyInput");
+    if (memEpSel) {
+      memEpSel.innerHTML = "";
+      set.endpoints.forEach((e) => {
+        const o = document.createElement("option"); o.value = e.id; o.textContent = e.name || e.id; memEpSel.appendChild(o);
+      });
+      memEpSel.value = set.memoryEndpointId || ep.id;
+    }
+    if (memModelSel) {
+      memModelSel.innerHTML = "";
+      const mep = set.endpoints.find((e) => e && e.id === set.memoryEndpointId) || ep;
+      (mep.models || []).forEach((m) => {
+        const o = document.createElement("option"); o.value = m.id; o.textContent = m.label || m.id; memModelSel.appendChild(o);
+      });
+      if (!(mep.models || []).some((m) => m.id === set.memoryModelId) && mep.models && mep.models[0]) set.memoryModelId = mep.models[0].id;
+      memModelSel.value = set.memoryModelId || "";
+    }
+    if (memKeyInput && document.activeElement !== memKeyInput) memKeyInput.value = set.memoryKey || "";
     baseInput.value = ep.baseURL || "";
     authSelName.textContent = ep.auth || AUTH_OPTS[0];
     logoSelName.textContent = ep.logo || LOGO_OPTS[0];
@@ -5729,6 +5799,22 @@
   }
 
   keyInput.addEventListener("input", () => { activeEndpoint().key = keyInput.value; saveSet(); });
+  const memoryEndpointSel = document.getElementById("memoryEndpointSel");
+  const memoryModelSel = document.getElementById("memoryModelSel");
+  const memoryKeyInput = document.getElementById("memoryKeyInput");
+  if (memoryEndpointSel) memoryEndpointSel.addEventListener("change", () => {
+    set.memoryEndpointId = memoryEndpointSel.value;
+    const mep = set.endpoints.find((e) => e && e.id === set.memoryEndpointId);
+    set.memoryModelId = mep && mep.models && mep.models[0] ? mep.models[0].id : "";
+    saveSet(); renderSettings();
+  });
+  if (memoryModelSel) memoryModelSel.addEventListener("change", () => { set.memoryModelId = memoryModelSel.value; saveSet(); });
+  if (memoryKeyInput) memoryKeyInput.addEventListener("input", () => { set.memoryKey = memoryKeyInput.value; saveSet(); });
+  const memoryEyeBtn = document.getElementById("memoryEyeBtn");
+  if (memoryEyeBtn) memoryEyeBtn.onclick = function () {
+    memoryKeyInput.type = memoryKeyInput.type === "password" ? "text" : "password";
+    this.innerHTML = ic(memoryKeyInput.type === "password" ? "eye" : "eyeOff");
+  };
   baseInput.addEventListener("input", () => { activeEndpoint().baseURL = baseInput.value; saveSet(); });
   document.getElementById("eyeBtn").onclick = function () {
     keyInput.type = keyInput.type === "password" ? "text" : "password";
