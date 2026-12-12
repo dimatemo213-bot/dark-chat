@@ -3128,6 +3128,105 @@
       return fixed;
     } catch (e) { return null; }
   }
+  /* Автоматическое структурное заполнение рабочей памяти, мира, связей и знаний отдельной моделью памяти. */
+  function parseStructuredMemoryReply(raw) {
+    let t = String(raw || "").trim().replace(/^﻿/, "");
+    t = t.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
+    const a = t.indexOf("{"), b = t.lastIndexOf("}");
+    if (a < 0 || b <= a) return null;
+    t = t.slice(a, b + 1);
+    try { return JSON.parse(t); } catch (e) {
+      try { return JSON.parse(t.replace(/,\s*([}\]])/g, "$1")); } catch (e2) { return null; }
+    }
+  }
+  async function extractStructuredMemory(c, bid, playerText, replyText) {
+    try {
+      const mm = memoryModelConfig(), ep = mm && mm.ep, model = mm && mm.model;
+      if (!ep || !model || !(set.memoryKey || /pollinations/i.test(ep.baseURL || "") || /free/i.test(ep.name || ""))) return null;
+      const url = endpointUrl(ep); if (!url) return null;
+      const bm = branchMem(c, bid);
+      const known = [];
+      try {
+        [...((c.lore || {}).instr || []), ...((c.lore || {}).world || [])].forEach((x) => { if (x && x.name) known.push(String(x.name)); });
+        (bm.events || []).slice(-30).forEach((e) => (e.actors || []).forEach((n) => { if (n) known.push(String(n)); }));
+      } catch (e) {}
+      const recent = (bm.events || []).slice(-8).map((e) => String(e.text || "").slice(0, 260)).join("\n");
+      const source = "ИЗВЕСТНЫЕ ИМЕНА: " + Array.from(new Set(known)).slice(0, 80).join(", ") +
+        "\nПРЕДЫДУЩЕЕ СОСТОЯНИЕ: " + JSON.stringify({ working: bm.working || {}, world: bm.world || {}, relations: (bm.relations || []).slice(-30), knowledge: bm.knowledge || {} }).slice(0, 5000) +
+        "\nПОСЛЕДНИЕ СОБЫТИЯ: " + recent +
+        "\nХОД ИГРОКА: " + String(playerText || "").slice(-3500) +
+        "\nОТВЕТ ПОВЕСТВОВАНИЯ: " + String(replyText || "").slice(-6500);
+      const ru = !set.ui || (set.ui.lang || "ru") === "ru";
+      const system = ru
+        ? "Ты — отдельная модель памяти ролевой игры. Извлеки ТОЛЬКО новые или уточнённые факты из последнего хода игрока и ответа повествования. Не выдумывай, не делай предположений о неизвестном. Не записывай художественные детали как факты. Сохраняй старые данные, если новые их явно не меняют. Связи добавляй только когда действие или отношение прямо выражено; участники должны быть известными именами из списка или явно названы в ходе. Знания привязывай к конкретному персонажу, которому факт стал известен; не записывай факт всем персонажам. Цели и открытые вопросы добавляй только если они прямо возникли. Для пустых/неизменившихся полей используй пустые строки или массивы. Ответь только валидным JSON без markdown: {\"working\":{\"summary\":\"краткое актуальное состояние сцены\",\"goals\":[],\"openQuestions\":[]},\"world\":{\"place\":\"\",\"time\":\"\",\"note\":\"\",\"items\":[{\"name\":\"\",\"quantity\":1}],\"places\":[{\"name\":\"\",\"state\":\"\"}]},\"relations\":[{\"a\":\"\",\"b\":\"\",\"type\":\"\",\"delta\":0}],\"knowledge\":[{\"actor\":\"\",\"fact\":\"\",\"veracity\":\"confirmed\"}]}."
+        : "You are the separate roleplay MEMORY model. Extract ONLY new or clarified facts from the latest player turn and narrator reply. Never invent or assume unknown facts. Preserve existing data unless the new text explicitly changes it. Add relationships only when directly expressed; participants must be known names or explicitly named in the turn. Attach knowledge to the specific character who learned it. Add goals/open questions only when explicitly raised. Return only valid JSON with keys working(summary,goals,openQuestions), world(place,time,note,items:[{name,quantity}],places:[{name,state}]), relations:[{a,b,type,delta}], knowledge:[{actor,fact,veracity}]. Use empty strings/arrays for unchanged fields.";
+      const headers = { "Content-Type": "application/json" }, key = String(set.memoryKey || "").trim();
+      if (key) {
+        const auth = ep.auth || "Authorization: Bearer <key>";
+        if (auth.indexOf("api-key") === 0) headers["api-key"] = key;
+        else if (auth.indexOf("x-api-key") === 0) headers["x-api-key"] = key;
+        else if (auth === "Authorization: <key>") headers["Authorization"] = key;
+        else headers["Authorization"] = "Bearer " + key;
+      }
+      const r = await fetch(url, { method: "POST", headers, body: JSON.stringify({ model: model.id, max_tokens: 1400, temperature: 0.1, messages: [{ role: "system", content: system }, { role: "user", content: source }] }) });
+      try { moveCost++; } catch (e) {}
+      if (!r.ok) return null;
+      const j = await r.json(), content = j && j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content;
+      return parseStructuredMemoryReply(content);
+    } catch (e) { return null; }
+  }
+  function applyStructuredMemory(c, bid, data, eventId) {
+    if (!c || !data || typeof data !== "object") return false;
+    const bm = branchMem(c, bid); if (!bm) return false;
+    let changed = false;
+    const addUnique = (arr, value, max) => {
+      const v = String(value || "").trim().slice(0, 300);
+      if (!v || arr.some((x) => String(x).toLowerCase() === v.toLowerCase())) return;
+      arr.push(v); if (arr.length > max) arr.splice(0, arr.length - max); changed = true;
+    };
+    const w = data.working || {};
+    if (typeof w.summary === "string" && w.summary.trim()) {
+      const summary = w.summary.trim().slice(0, 1200);
+      if (summary !== (bm.working.summary || "")) { bm.working.summary = summary; changed = true; }
+    }
+    if (Array.isArray(w.goals)) { bm.working.goals = bm.working.goals || []; w.goals.slice(0, 5).forEach((x) => addUnique(bm.working.goals, x, 20)); }
+    if (Array.isArray(w.openQuestions)) { bm.working.openQuestions = bm.working.openQuestions || []; w.openQuestions.slice(0, 5).forEach((x) => addUnique(bm.working.openQuestions, x, 20)); }
+    if (changed) { try { bm.working.lastTouched = nowStamp(); } catch (e) {} }
+    const world = data.world || {};
+    if (typeof world.place === "string" && world.place.trim() && world.place.trim().length <= 120 && bm.world.place !== world.place.trim()) { bm.world.place = world.place.trim(); changed = true; }
+    if (typeof world.time === "string" && world.time.trim() && world.time.trim().length <= 120 && bm.world.time !== world.time.trim()) { bm.world.time = world.time.trim(); changed = true; }
+    if (typeof world.note === "string" && world.note.trim()) { const note = world.note.trim().slice(0, 1000); if (bm.world.note !== note) { bm.world.note = note; changed = true; } }
+    if (Array.isArray(world.items)) world.items.slice(0, 12).forEach((it) => {
+      const name = String(it && it.name || "").trim().slice(0, 60); if (!name) return;
+      const qty = Math.max(0, Math.min(999, Number.isFinite(+it.quantity) ? +it.quantity : 1));
+      if (bm.world.items[name] !== qty) { bm.world.items[name] = qty; changed = true; }
+    });
+    if (Array.isArray(world.places)) world.places.slice(0, 12).forEach((pl) => {
+      const name = String(pl && pl.name || "").trim().slice(0, 80), state = String(pl && pl.state || "").trim().slice(0, 300);
+      if (name && state && bm.world.places[name] !== state) { bm.world.places[name] = state; changed = true; }
+    });
+    if (Array.isArray(data.relations)) data.relations.slice(0, 5).forEach((rel) => {
+      const a = String(rel && rel.a || "").trim().slice(0, 80), b = String(rel && rel.b || "").trim().slice(0, 80);
+      const type = String(rel && rel.type || "").trim().slice(0, 60);
+      if (!a || !b || a.toLowerCase() === b.toLowerCase() || !type) return;
+      const existing = (bm.relations || []).find((x) => (x.a === a && x.b === b) || (x.a === b && x.b === a));
+      if (existing && eventId && (existing.evidence || []).includes(eventId)) return;
+      const delta = Math.max(-2, Math.min(2, Number.isFinite(+rel.delta) ? +rel.delta : 0));
+      if (!existing && delta === 0) return;
+      const before = (bm.relations || []).length;
+      upsertRelation(c, bid, a, b, type, delta, eventId);
+      if ((bm.relations || []).length !== before || delta !== 0 || (existing && type !== existing.type)) changed = true;
+    });
+    if (Array.isArray(data.knowledge)) data.knowledge.slice(0, 8).forEach((kn) => {
+      const actor = String(kn && kn.actor || "").trim().slice(0, 80), fact = String(kn && kn.fact || "").trim().slice(0, 300);
+      if (!actor || !fact) return;
+      const before = (bm.knowledge[actor] || []).length;
+      upsertKnowledge(c, bid, actor, fact, eventId, ["confirmed","inferred","unknown"].includes(kn.veracity) ? kn.veracity : "unknown");
+      if ((bm.knowledge[actor] || []).length !== before) changed = true;
+    });
+    if (changed) { saveChats(); try { if (!document.getElementById("memOverlay").hidden && active() === c) renderMem(); } catch (e) {} }
+    return changed;
+  }
   async function summarizeReply(text) {
     const fb = { when: "", text: factFallback(text) };
     try {
@@ -5497,6 +5596,13 @@
           } catch (e2) {}
           void ev;
         } catch (e) {}
+        // Автоматически заполняем структурные разделы отдельной моделью памяти.
+        try {
+          extractStructuredMemory(targetC, targetBranch, targetPlayerText, reply).then((structured) => {
+            if (!structured) return;
+            try { applyStructuredMemory(targetC, targetBranch, structured, ev && ev.id || ""); } catch (e4) {}
+          }).catch(() => {});
+        } catch (e3) {}
         saveChats();
         // ТЗ P1: консолидация ветки memV2 (legacy — только фолбэк внутри).
         try {
