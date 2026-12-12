@@ -3755,6 +3755,51 @@
     const cyr = (v.match(/[а-яёА-ЯЁ]/g) || []).length;
     return Math.ceil(cyr / 2.2 + (v.length - cyr) / 4);
   }
+  function memorySourceText(c, history) {
+    if (!c) return "";
+    const bm = branchMem(c, (c && c.current) || "main");
+    const lore = c.lore || { instr: [], world: [] };
+    const cards = [];
+    if (c.desc) cards.push("Описание мира: " + c.desc);
+    (lore.instr || []).forEach((x) => { if (x && (x.name || x.text)) cards.push("Инструкция: " + [x.name, x.text].filter(Boolean).join(" — ")); });
+    (lore.world || []).forEach((x) => { if (x && (x.name || x.text)) cards.push("Карточка: " + [x.name, x.text, x.trig].filter(Boolean).join(" | ")); });
+    const working = bm && bm.working ? bm.working : {};
+    const events = bm && Array.isArray(bm.events) ? memoryEventsForContext(bm.events) : chatMemory(c);
+    const archive = [];
+    if (working.summary) archive.push("Текущая сводка: " + working.summary);
+    if ((working.goals || []).length) archive.push("Активные цели: " + working.goals.join("; "));
+    if ((working.openQuestions || []).length) archive.push("Открытые вопросы: " + working.openQuestions.join("; "));
+    (events || []).forEach((e) => { if (e && e.text) archive.push("[" + (e.veracity || "confirmed") + "/важность " + (e.importance || 3) + (e.when ? "/" + e.when : "") + "] " + e.text); });
+    const hist = (Array.isArray(history) ? history : (c.messages || [])).map((m) => {
+      const role = m && m.role === "ai" ? "ПОВЕСТВОВАНИЕ" : "ИГРОК";
+      return role + ": " + String((m && m.text) || (m && m.images && m.images.length ? "[прикреплено изображение]" : "")).trim();
+    }).filter((x) => !/:\s*$/.test(x));
+    const max = Math.max(3000, Math.floor(memoryContextBudget() * 0.72));
+    const parts = []; let used = 0;
+    const add = (label, lines, share) => {
+      const cap = Math.max(500, Math.floor(max * share)); let local = 0, selected = [];
+      const list = Array.isArray(lines) ? lines : [lines];
+      for (let i = list.length - 1; i >= 0; i--) {
+        const line = String(list[i] || ""), cost = estimateTextTokens(line);
+        if (local + cost > cap && selected.length) continue;
+        selected.unshift(line); local += cost;
+      }
+      const block = label + ":\n" + selected.join("\n"), cost = estimateTextTokens(block);
+      if (used + cost <= max) { parts.push(block); used += cost; }
+      else { const room = Math.max(0, max - used); const clipped = String(block).slice(-room * 3); if (clipped) { parts.push(clipped); used += estimateTextTokens(clipped); } }
+    };
+    add("КАРТОЧКИ И ПРАВИЛА МИРА", cards, 0.25);
+    add("ОБЩАЯ ПАМЯТЬ И АРХИВ СОБЫТИЙ", archive, 0.25);
+    add("ПОЛНАЯ ИСТОРИЯ ЧАТА (последние события важнее)", hist, 0.55);
+    return parts.join("\n\n");
+  }
+  function estimateNarrativeUsage(c) {
+    let source = "";
+    try { const p = activeProfile(); source += String((c && c.sysOverride) || (p && p.system) || "") + "\n" + styleSuffix() + "\n" + coreRulesBlock(chatEng(c)); } catch (e) {}
+    try { source += "\n" + (c && c.reminder || ""); } catch (e) {}
+    try { source += "\n" + (c && c.messages || []).slice(-4).map((m) => m && m.text || "").join("\n"); } catch (e) {}
+    return estimateTextTokens(source);
+  }
   function memoryEventsForContext(events) {
     const arr = Array.isArray(events) ? events : [];
     const cap = Math.max(2048, Math.floor(memoryContextBudget() * 0.62));
@@ -3856,13 +3901,12 @@
     const legacy = chatMemory(c);
     const pr = document.getElementById("memPruning");
     if (pr) pr.hidden = !c._pruning;
-    const used = estimateUsage(c);
+    const used = estimateNarrativeUsage(c);
     const budget = contextBudget();
     const storyPct = Math.min(100, (used / budget) * 100);
     const memEvents = (bm && Array.isArray(bm.events)) ? bm.events : legacy;
     const memWorking = bm && bm.working ? bm.working : {};
-    const memText = memEvents.map((e) => memTag(e) + (e.text || "")).join("\n") + "\n" +
-      String(memWorking.summary || "") + "\n" + (memWorking.goals || []).join("\n") + "\n" + (memWorking.openQuestions || []).join("\n");
+    const memText = memorySourceText(c, c.messages || []);
     const memUsed = estimateTextTokens(memText);
     const memBudget = memoryContextBudget();
     const memPct = Math.min(100, (memUsed / memBudget) * 100);
@@ -4331,6 +4375,39 @@
   /* Последнее рассуждение модели (reasoning). Нестабильно по провайдерам:
      OpenRouter отдаёт message/delta.reasoning (+reasoning_details), другие —
      reasoning_content; чего нет — того нет, в toggle покажем заглушку. */
+  async function prepareNarrativeMemory(c, history) {
+    const localSource = memorySourceText(c, history);
+    const fallback = "КОНТЕКСТ ИЗ ПАМЯТИ (локальная выборка):\n" + localSource.slice(-24000);
+    try {
+      const mm = memoryModelConfig(), ep = mm && mm.ep, model = mm && mm.model;
+      if (!ep || !model || !(set.memoryKey || /pollinations/i.test(ep.baseURL || "") || /free/i.test(ep.name || ""))) return fallback;
+      const url = endpointUrl(ep); if (!url) return fallback;
+      const headers = { "Content-Type": "application/json" }, key = String(set.memoryKey || "").trim();
+      if (key) {
+        const auth = ep.auth || "Authorization: Bearer <key>";
+        if (auth.indexOf("api-key") === 0) headers["api-key"] = key;
+        else if (auth.indexOf("x-api-key") === 0) headers["x-api-key"] = key;
+        else if (auth === "Authorization: <key>") headers["Authorization"] = key;
+        else headers["Authorization"] = "Bearer " + key;
+      }
+      const ru = !set.ui || (set.ui.lang || "ru") === "ru";
+      const system = ru
+        ? "Ты отдельная МОДЕЛЬ ПАМЯТИ ролевого чата, не рассказчик. Проанализируй карточки мира, правила, историю чата и архив памяти. Подготовь для другой модели компактную, но информативную справку: имена, внешность и устойчивые свойства персонажей; отношения и их изменения; фактически произошедшие события в правильной хронологии; местоположение, предметы, обещания, знания персонажей, незакрытые сюжетные обстоятельства и текущая сцена. Различай подтверждённые факты и предположения. Не выдумывай факты, не продолжай сцену, не пиши художественный текст и не управляй персонажами. При противоречиях укажи их и предпочитай более позднюю подтверждённую запись. Выведи только структурированную справку для модели повествования."
+        : "You are the separate MEMORY MODEL, not the narrator. Analyze world cards, rules, chat history and memory archive. Prepare a compact but informative brief for another model: character names, appearance and stable traits; relationships and changes; actual events in correct chronology; locations, items, promises, character knowledge, unresolved plot threads and current scene. Distinguish confirmed facts from assumptions. Do not invent facts, continue the scene, write prose or control characters. Flag contradictions and prefer later confirmed records. Output only a structured brief for the narrative model.";
+      const maxInput = Math.max(3000, Math.floor(memoryContextBudget() * 0.72));
+      let input = localSource;
+      while (estimateTextTokens(input) > maxInput && input.length > 3000) input = input.slice(Math.floor(input.length * 0.08));
+      const response = await fetch(url, { method: "POST", headers, body: JSON.stringify({
+        model: model.id, max_tokens: Math.min(2200, Math.max(700, Math.floor(memoryContextBudget() * 0.06))),
+        temperature: 0.2, messages: [{ role: "system", content: system }, { role: "user", content: input }]
+      }) });
+      try { moveCost++; } catch (e) {}
+      if (!response.ok) return fallback;
+      const data = await response.json();
+      const content = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
+      return String(content || "").trim() ? "КОНТЕКСТ, ПОДГОТОВЛЕННЫЙ МОДЕЛЬЮ ПАМЯТИ:\n" + String(content).trim().slice(0, 14000) : fallback;
+    } catch (e) { return fallback; }
+  }
   let callApiReasoning = "";
   function extractReasoning(msg) {
     if (!msg) return "";
@@ -4338,7 +4415,7 @@
     if (Array.isArray(msg.reasoning_details)) s += msg.reasoning_details.map((x) => (x && x.text) || "").join("");
     return String(s || "");
   }
-  async function callApi(ep, model, history, onChunk) {
+  async function callApi(ep, model, history, onChunk, memoryBrief) {
     const url = endpointUrl(ep);
     if (!url) throw new Error("no-url");
     const headers = { "Content-Type": "application/json" };
@@ -4354,6 +4431,7 @@
     const msgs = [];
     let sys = "";
     const budget = contextBudget();
+    const delegatedMemory = typeof memoryBrief === "string" && memoryBrief.length > 0;
     try {
       const bc = active();
       const base = (bc && bc.sysOverride && bc.sysOverride.trim()) || "";
@@ -4365,17 +4443,19 @@
     sys += styleSuffix();
     try {
       const cc = active();
-      const lore = (cc && cc.lore) || { instr: [], world: [] };
-      const ins = (lore.instr || []).filter((x) => x && (x.name || x.text)).map((x) => "- " + [x.name, x.text].filter(Boolean).join(": "));
-      if (ins.length) sys += ((((set && set.ui && set.ui.lang) || "ru") === "ru") ? "\n[Игровые инструкции:\n" + ins.join("\n") + "]" : "\n[Game instructions:\n" + ins.join("\n") + "]");
-      const histText = history.slice(-24).map((m) => String((m && m.text) || "").toLowerCase()).join("\n");
-      const fw = computeFiredWorld(cc, histText);
-      const wo = fw.worldAll.filter((x) => fw.fired.has(x)).map((x) => "- " + [x.name, x.text].filter(Boolean).join(": "));
-      if (wo.length) sys += ((((set && set.ui && set.ui.lang) || "ru") === "ru") ? "\n[Игровой мир (персонажи, места, предметы):\n" + wo.join("\n") + "]" : "\n[Game world (characters, locations, items):\n" + wo.join("\n") + "]");
+      if (!delegatedMemory) {
+        const lore = (cc && cc.lore) || { instr: [], world: [] };
+        const ins = (lore.instr || []).filter((x) => x && (x.name || x.text)).map((x) => "- " + [x.name, x.text].filter(Boolean).join(": "));
+        if (ins.length) sys += ((((set && set.ui && set.ui.lang) || "ru") === "ru") ? "\n[Игровые инструкции:\n" + ins.join("\n") + "]" : "\n[Game instructions:\n" + ins.join("\n") + "]");
+        const histText = history.slice(-24).map((m) => String((m && m.text) || "").toLowerCase()).join("\n");
+        const fw = computeFiredWorld(cc, histText);
+        const wo = fw.worldAll.filter((x) => fw.fired.has(x)).map((x) => "- " + [x.name, x.text].filter(Boolean).join(": "));
+        if (wo.length) sys += ((((set && set.ui && set.ui.lang) || "ru") === "ru") ? "\n[Игровой мир (персонажи, места, предметы):\n" + wo.join("\n") + "]" : "\n[Game world (characters, locations, items):\n" + wo.join("\n") + "]");
+      }
     } catch (e) {}
     try {
       const dc = active();
-      if (dc && dc.desc && dc.desc.trim()) sys = (((((set && set.ui && set.ui.lang) || "ru") === "ru") ? "[Описание мира:\n" : "[World description:\n") + dc.desc.trim() + "]\n" + sys);
+      if (!delegatedMemory && dc && dc.desc && dc.desc.trim()) sys = (((((set && set.ui && set.ui.lang) || "ru") === "ru") ? "[Описание мира:\n" : "[World description:\n") + dc.desc.trim() + "]\n" + sys);
     } catch (e) {}
     try {
       const bc = active();
@@ -4389,60 +4469,27 @@
     let engSys = false;
     try { engSys = chatEng(active()); } catch (e) {}
     sys += "\n" + coreRulesBlock(engSys);
-    try {
-      // Этап 3: гибридная память — рабочая целиком + релевантные события (не весь архив).
-      const mc = active();
-      let memLines = [];
+    if (delegatedMemory) {
+      sys += "\n[СПРАВКА ОТ ОТДЕЛЬНОЙ МОДЕЛИ ПАМЯТИ. Используй её как источник карточек, фактов, отношений и хронологии. Не пересказывай справку; продолжай только текущую сцену и отвечай на последний ход игрока.]\n" + memoryBrief;
+    } else {
       try {
-        ensureMemV2(mc);
-        const bid = (mc && mc.current) || "main";
-        const bm = branchMem(mc, bid);
-        const sceneText = history.slice(-8).map((m) => String((m && m.text) || "")).join("\n").slice(-5000);
-        let rel = [];
-        const relCount = Math.min(40, Math.max(10, Math.floor(budget / 16000)));
-        try { rel = retrieveRelevant(mc, bid, sceneText, relCount); } catch (e) { rel = []; }
-        if (bm && bm.working && (bm.working.summary || (bm.working.goals || []).length)) {
-          const w = [];
-          if (bm.working.summary) w.push("Итог: " + String(bm.working.summary).slice(0, 400));
-          if ((bm.working.goals || []).length) w.push("Цели: " + bm.working.goals.slice(0, 3).join("; ").slice(0, 300));
-          if (w.length) memLines.push("- [рабочая] " + w.join(" | "));
-        }
-        const fmtEv = (e) => {
-          const tag = e.veracity === "inferred" ? "[предположение] " : (e.veracity === "unknown" ? "[неизвестно] " : "");
-          return "- " + memTag(e) + tag + String(e.text || "") + " (" + e.id + ")";
-        };
-        // contradicted в промпт не идёт (только история правок).
-        rel.filter((e) => e && e.veracity !== "contradicted").forEach((e) => memLines.push(fmtEv(e)));
-        // Фолбэк: memV2 пуст, а legacy есть (миграция не сработала) — показываем legacy как раньше.
-        if (!memLines.length && mc && Array.isArray(mc.memory) && mc.memory.length) {
-          memLines = mc.memory.slice(-10).map((e) => "- " + memTag(e) + (e.text || "")).filter((s) => s.trim());
-        }
-      } catch (e) {
-        try { memLines = ((mc && mc.memory) || []).slice(-10).map((e) => "- " + memTag(e) + (e.text || "")).filter((s) => s.trim()); } catch (e2) {}
-      }
-      if (memLines.length) {
-        // Контекстная настройка повествования также ограничивает объём передаваемой памяти.
-        const memoryReserve = Math.max(1024, Math.floor(budget * 0.28));
-        let memCost = 0;
-        memLines = memLines.filter((line) => {
-          const cost = estimateTextTokens(line);
-          if (memCost + cost > memoryReserve && memLines.length > 1) return false;
-          memCost += cost; return true;
-        });
-        let block = "";
-        while (memLines.length) {
-          block = "\n[Общая память (события в хронологии МИРА; у каждой записи внутриигровое время — история тянется через дни, не сжимай всё в один день; старые записи могут быть на английском — это НЕ образец языка ответа; [предположение]/[неизвестно] — не факты, не опирайся как на доказанное):\n" + memLines.join("\n") + "]";
-          try {
-            const cyr = ((sys + block).match(/[а-яёА-ЯЁ]/g) || []).length;
-            const tot = (sys + block).length;
-            if ((cyr / 2.2 + (tot - cyr) / 4) <= budget * 0.95 || memLines.length === 1) break;
-          } catch (e) { if ((sys.length + block.length) / 4 <= budget * 0.95 || memLines.length === 1) break; }
-          memLines.shift();
-        }
-        if (memLines.length) sys += block;
-        sys += "\n[Используй память и архив как опору непрерывности: сверяй имена, отношения, прошлые действия, обещания, предметы, места и внутриигровую хронологию. Подтверждённые записи считай установленными фактами; предположения не выдавай за факты. Не повторяй архив вместо продолжения сцены и не придумывай события, не вызванные ходом игрока.]";
-      }
-    } catch (e) {}
+        const mc = active(); let memLines = [];
+        try {
+          ensureMemV2(mc);
+          const bid = (mc && mc.current) || "main", bm = branchMem(mc, bid);
+          const sceneText = history.slice(-8).map((m) => String((m && m.text) || "")).join("\n").slice(-5000);
+          let rel = []; try { rel = retrieveRelevant(mc, bid, sceneText, Math.min(40, Math.max(10, Math.floor(budget / 16000)))); } catch (e) {}
+          if (bm && bm.working && (bm.working.summary || (bm.working.goals || []).length)) {
+            const w = []; if (bm.working.summary) w.push("Итог: " + String(bm.working.summary).slice(0, 400));
+            if ((bm.working.goals || []).length) w.push("Цели: " + bm.working.goals.slice(0, 3).join("; ").slice(0, 300));
+            if (w.length) memLines.push("- [рабочая] " + w.join(" | "));
+          }
+          rel.filter((e) => e && e.veracity !== "contradicted").forEach((e) => memLines.push("- " + memTag(e) + (e.veracity === "inferred" ? "[предположение] " : "") + String(e.text || "") + " (" + e.id + ")"));
+          if (!memLines.length && mc && Array.isArray(mc.memory)) memLines = mc.memory.slice(-10).map((e) => "- " + memTag(e) + (e.text || ""));
+        } catch (e) {}
+        if (memLines.length) sys += "\n[Общая память:\n" + memLines.join("\n") + "]";
+      } catch (e) {}
+    }
     try {
       const ruL = !engSys && (!set || !set.ui || ((set.ui.lang || "ru") === "ru"));
       sys += ruL ? "\n[Финальное требование к языку: весь ответ — только на русском, от первого до последнего слова, без единого английского слова. Если заметил у себя английское слово — перепиши фразу по-русски, прежде чем продолжить.]" : "\n[Final language requirement: the whole reply — only in English, first to last word, without a single Russian word. If you catch a Russian word in your text — rewrite the phrase in English before continuing.]";
@@ -4452,8 +4499,9 @@
     // оставляя резерв под системные инструкции, память, карточки и ответ.
     const historyForContext = [];
     let historyTokens = estimateTextTokens(sys);
-    const historyCap = Math.max(2048, Math.floor(budget * 0.72));
-    for (let i = history.length - 1; i >= 0 && historyForContext.length < 300; i--) {
+    const historyCap = delegatedMemory ? Math.max(1200, Math.floor(budget * 0.16)) : Math.max(2048, Math.floor(budget * 0.72));
+    const historyLimit = delegatedMemory ? 4 : 300;
+    for (let i = history.length - 1; i >= 0 && historyForContext.length < historyLimit; i--) {
       const item = history[i];
       const cost = estimateTextTokens(item && item.text || "") + ((item && item.images && item.images.length) ? item.images.length * 700 : 0);
       if (historyTokens + cost > historyCap && historyForContext.length >= 2) break;
@@ -5114,6 +5162,7 @@
     }, 200) : null;
     if (apiOk) {
       try {
+        const memoryBrief = await prepareNarrativeMemory(reqCtx.c, histSnap);
         const res = await callApi(ep, model, histSnap, (ev) => {
           if (ev.reasoning) {
             const lb = wrap.querySelector(".thinkLiveBody");
@@ -5127,10 +5176,13 @@
             if (t) { t.classList.remove("typing"); t.textContent = streamedText; }
           }
           msgsEl.scrollTop = msgsEl.scrollHeight;
-        });
+        }, memoryBrief);
         reply = res.text; reasoning = res.reasoning;
       } catch (e) {
-        try { reply = await callApi(ep, model, histSnap); reasoning = callApiReasoning; }
+        try {
+          const memoryBrief = await prepareNarrativeMemory(reqCtx.c, histSnap);
+          reply = await callApi(ep, model, histSnap, null, memoryBrief); reasoning = callApiReasoning;
+        }
         catch (e2) { reply = null; }
       }
     }
