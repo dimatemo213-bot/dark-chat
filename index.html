@@ -1165,12 +1165,17 @@
   .bSnapRow { display: flex; justify-content: flex-end; margin-top: 18px; }
   #memOverlay { position: fixed; inset: 0; background: rgba(2,3,6,.68); display: flex; align-items: center; justify-content: center; z-index: 60; padding: 16px; }
   #memOverlay[hidden] { display: none; }
-  #memModal { width: 480px; max-width: 94vw; max-height: 86dvh; overflow-y: auto; background: #141829; border: 1px solid #262e4c; border-radius: 12px; padding: 18px 20px; box-shadow: 0 20px 60px rgba(0,0,0,.55); }
+  #memModal { width: min(820px, 96vw); max-width: 96vw; max-height: 90dvh; overflow-y: auto; overscroll-behavior: contain; background: var(--bg-sec,#141829); border: 1px solid var(--bg-ter,#262e4c); border-radius: 16px; padding: 20px; box-shadow: 0 24px 70px rgba(0,0,0,.58); }
+  #memModal:focus { outline: none; }
+  #memHead { position: sticky; top: -20px; z-index: 4; background: var(--bg-sec,#141829); padding: 4px 0 12px; }
+  #memModal .bSec { margin-top: 16px; }
+  #memModal .bHint { line-height: 1.55; }
+  #memModal button:focus-visible, #memModal input:focus-visible, #memModal select:focus-visible, #memModal textarea:focus-visible { outline: 2px solid #7188df; outline-offset: 2px; }
   #memHead { display: flex; align-items: center; justify-content: space-between; font-size: 15px; font-weight: 650; color: #e2e6f5; margin-bottom: 12px; }
   #memClose { background: transparent; border: 0; color: #c9cede; cursor: pointer; padding: 4px 8px; border-radius: 8px; }
   #memClose:hover { background: #1f2540; }
   #memClose .svgIc { width: 14px; height: 14px; }
-  .memCtxGrid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 4px 0 12px; }
+  .memCtxGrid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; margin: 4px 0 14px; }
   .memCtxCard { min-width: 0; background: #0e1220; border: 1px solid #293451; border-radius: 10px; padding: 11px; }
   .memCtxCard.memory { border-color: #49365f; }
   .memCtxTitle { font-size: 10px; font-weight: 800; letter-spacing: .09em; color: #a9b8e9; margin-bottom: 5px; }
@@ -1183,8 +1188,8 @@
   .memCtxStats b { color: #f0f2ff; font-size: 13px; }
   .memCtxLabel { display: block; font-size: 11px; color: #b7c0dd; margin: 5px 0; }
   .memCtxCard .fInput { font-size: 12px; padding: 8px; }
-  .memCtxDetails { color: #aeb8d3; font-size: 10px; line-height: 1.55; margin-top: 8px; min-height: 45px; }
-  .memCtxStatus { display: inline-flex; align-items: center; margin-top: 8px; padding: 4px 7px; border-radius: 6px; background: #182438; color: #a9d8b2; font-size: 9px; line-height: 1.35; }
+  .memCtxDetails { color: #aeb8d3; font-size: 11px; line-height: 1.55; margin-top: 9px; min-height: 52px; overflow-wrap: anywhere; }
+  .memCtxStatus { display: block; width: fit-content; max-width: 100%; margin-top: 9px; padding: 5px 8px; border-radius: 7px; background: #182438; color: #a9d8b2; font-size: 10px; line-height: 1.4; overflow-wrap: anywhere; }
   .memCtxCard.memory .memCtxStatus { background: #281d38; color: #d3b1f4; }
   .memCtxStatus.warn { background: #3a2c19; color: #f0c77e; }
   .memCtxStatus.bad { background: #3a2026; color: #ffabb4; }
@@ -1203,7 +1208,34 @@
   .memDate { flex: 1 1 100%; font-size: 11px; color: #7f89ad; }
   .memDate small { opacity: .55; font-weight: 400; }
   .memEmpty { font-size: 12.5px; color: #6d7490; text-align: center; padding: 14px 0 4px; }
-  .memOverview { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:6px; margin:10px 0; }\n  .memStat { min-width:0; background:#0e1220; border:1px solid #232b49; border-radius:8px; padding:8px 5px; text-align:center; }\n  .memStat b { display:block; color:#e2e6f5; font-size:17px; }\n  .memStat span { display:block; color:#7f89ad; font-size:10px; white-space:nowrap; }\n  .memTools { display:flex; gap:7px; margin:8px 0; }\n  .memTools input,.memTools select { min-width:0; flex:1; background:#0b0e17; border:1px solid #252d4a; border-radius:7px; color:#e2e6f5; font-size:12px; padding:8px; }\n  .memTools select { flex:0 1 42%; }\n  @media(max-width:420px){ .memOverview{grid-template-columns:repeat(3,minmax(0,1fr));}.memTools{flex-direction:column}.memTools select{flex-basis:auto} }\n  .memTabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0 4px; }
+  .memOverview { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:8px; margin:12px 0; }
+  .memStat { min-width:0; background:var(--bg-main,#0e1220); border:1px solid var(--bg-ter,#232b49); border-radius:10px; padding:10px 6px; text-align:center; }
+  .memStat b { display:block; color:var(--text-main,#e2e6f5); font-size:19px; line-height:1.2; }
+  .memStat span { display:block; color:var(--text-muted,#7f89ad); font-size:10px; margin-top:3px; white-space:nowrap; }
+  .memTools { display:flex; gap:8px; margin:10px 0 12px; }
+  .memTools input,.memTools select { min-width:0; flex:1; background:var(--bg-main,#0b0e17); border:1px solid var(--bg-ter,#252d4a); border-radius:8px; color:var(--text-main,#e2e6f5); font:inherit; font-size:12px; padding:10px; }
+  .memTools input { flex: 1 1 60%; }
+  .memTools select { flex: 0 1 40%; }
+  .memTools input:focus,.memTools select:focus { border-color:#6479c4; outline:none; }
+  .memItem[hidden], .memLbl[hidden] { display:none !important; }
+  @media(max-width:760px) {
+    #memModal { width: min(620px,96vw); padding:16px; }
+    .memCtxGrid { grid-template-columns:1fr; }
+    .memCtxDetails { min-height:0; }
+  }
+  @media(max-width:420px) {
+    #memOverlay { padding:8px; align-items:flex-start; }
+    #memModal { width:100%; max-width:100%; max-height:calc(100dvh - 16px); border-radius:12px; padding:13px; }
+    #memHead { top:-13px; }
+    .memOverview { grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; }
+    .memStat { padding:8px 4px; }
+    .memStat b { font-size:17px; }
+    .memTools { flex-direction:column; }
+    .memTools select { flex-basis:auto; width:100%; }
+    .memTabs { gap:5px; }
+    .memTabs button { flex:1 1 auto; padding:8px 9px; }
+  }
+  .memTabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0 4px; }
   .memTabs button { background: #0e1220; border: 1px solid #232b49; color: #aeb6d8; font-size: 12px; border-radius: 8px; padding: 6px 10px; cursor: pointer; }
   .memTabs button.on { background: #24305a; color: #fff; border-color: #3b4a7d; }
   .memBranch { font-size: 11px; color: #7f89ad; font-weight: 400; }
@@ -3993,6 +4025,15 @@
       if (branch) branch.textContent = "";
       if (list) list.innerHTML = "";
       if (empty) { empty.hidden = false; empty.textContent = "Создайте или выберите чат, чтобы просматривать его память и контекст."; }
+      const si = document.getElementById("storyContextInfo"), mi = document.getElementById("memoryContextInfo");
+      const ss = document.getElementById("storyContextStatus"), ms = document.getElementById("memoryContextStatus");
+      if (si) si.textContent = "Здесь появится оценка инструкций, последних реплик и подготовленной справки.";
+      if (mi) mi.textContent = "Здесь появится состав истории, карточек, архива и состояния мира.";
+      if (ss) { ss.className = "memCtxStatus"; ss.textContent = "Нет активного чата"; }
+      if (ms) { ms.className = "memCtxStatus"; ms.textContent = "Нет активного чата"; }
+      const search = document.getElementById("memSearch"), filter = document.getElementById("memFilter");
+      if (search) search.value = "";
+      if (filter) filter.value = "all";
       document.querySelectorAll("#memTabs button").forEach((b) => { b.disabled = true; });
       const clearBtn = document.getElementById("memClear"); if (clearBtn) clearBtn.disabled = true;
       return;
@@ -4032,7 +4073,7 @@
     const knowledgeCount = Object.values((bm && bm.knowledge) || {}).reduce((n, a) => n + (Array.isArray(a) ? a.length : 0), 0);
     const worldBits = bm && bm.world ? [bm.world.place, bm.world.time, bm.world.note].filter(Boolean).length + Object.keys(bm.world.items || {}).length + Object.keys(bm.world.places || {}).length : 0;
     setText("memStatEvents", eventCount); setText("memStatImportant", importantCount); setText("memStatDisputed", disputedCount); setText("memStatRelations", relationCount); setText("memStatKnowledge", knowledgeCount);
-    setText("storyContextInfo", "Генератор получает инструкции, последние реплики и подготовленную справку модели памяти. Полный архив и все карточки напрямую не дублируются.");
+    setText("storyContextInfo", "Повествование получает инструкции, текущий ход, недавние реплики и подготовленную справку модели памяти. Полный архив и все карточки напрямую не дублируются. Процент — ориентир: объём готовой справки может меняться.");
     setText("memoryContextInfo", "Источники: " + msgCount + " сообщений · " + cardCount + " карточек/правил · " + eventCount + " событий · " + relationCount + " связей · " + knowledgeCount + " знаний · " + worldBits + " записей состояния мира.");
     const storyStatus = document.getElementById("storyContextStatus"), memoryStatus = document.getElementById("memoryContextStatus");
     const setStatus = (el, pct, label) => { if (!el) return; el.classList.toggle("warn", pct >= 75 && pct < 95); el.classList.toggle("bad", pct >= 95); el.textContent = label; };
@@ -4091,6 +4132,8 @@
         legacy.slice().reverse().forEach((e) => {
           const d = document.createElement("div");
           d.className = "memItem";
+          d.dataset.veracity = e.veracity || "unknown";
+          d.dataset.importance = String(+e.importance || 3);
           const world = memWorld(e);
           const real = memWhen(e);
           d.innerHTML = (world || real ? '<div class="memDate"></div>' : "") + "<span></span>";
