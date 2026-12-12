@@ -6593,7 +6593,7 @@
     if (!f) return;
     const ru = !set.ui || set.ui.lang !== "en";
     const st = document.getElementById("profileStatus");
-    if (!/^image\\/(png|jpeg|webp|gif)$/i.test(f.type || "")) {
+    if (!/^image\/(png|jpeg|webp|gif)$/i.test(f.type || "")) {
       if (st) { st.className = "profileStatus error"; st.textContent = ru ? "Выбери изображение PNG, JPG, WEBP или GIF." : "Choose a PNG, JPG, WEBP or GIF image."; }
       avaFile.value = ""; return;
     }
