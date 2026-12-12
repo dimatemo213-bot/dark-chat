@@ -3755,43 +3755,62 @@
     const cyr = (v.match(/[а-яёА-ЯЁ]/g) || []).length;
     return Math.ceil(cyr / 2.2 + (v.length - cyr) / 4);
   }
-  function memorySourceText(c, history) {
+  function memorySourceText(c, history, branchId) {
     if (!c) return "";
-    const bm = branchMem(c, (c && c.current) || "main");
+    const bid = branchId || (c && c.current) || "main";
+    const bm = branchMem(c, bid);
     const lore = c.lore || { instr: [], world: [] };
     const cards = [];
     if (c.desc) cards.push("Описание мира: " + c.desc);
-    (lore.instr || []).forEach((x) => { if (x && (x.name || x.text)) cards.push("Инструкция: " + [x.name, x.text].filter(Boolean).join(" — ")); });
+    (lore.instr || []).forEach((x) => { if (x && (x.name || x.text)) cards.push("Правило: " + [x.name, x.text].filter(Boolean).join(" — ")); });
     (lore.world || []).forEach((x) => { if (x && (x.name || x.text)) cards.push("Карточка: " + [x.name, x.text, x.trig].filter(Boolean).join(" | ")); });
     const working = bm && bm.working ? bm.working : {};
     const events = bm && Array.isArray(bm.events) ? memoryEventsForContext(bm.events) : chatMemory(c);
     const archive = [];
     if (working.summary) archive.push("Текущая сводка: " + working.summary);
     if ((working.goals || []).length) archive.push("Активные цели: " + working.goals.join("; "));
-    if ((working.openQuestions || []).length) archive.push("Открытые вопросы: " + working.openQuestions.join("; "));
-    (events || []).forEach((e) => { if (e && e.text) archive.push("[" + (e.veracity || "confirmed") + "/важность " + (e.importance || 3) + (e.when ? "/" + e.when : "") + "] " + e.text); });
+    if ((working.openQuestions || []).length) archive.push("Незакрытые вопросы: " + working.openQuestions.join("; "));
+    if (bm && bm.world) {
+      const w = bm.world;
+      if (w.place) archive.push("Текущее место: " + w.place);
+      if (w.time) archive.push("Внутриигровое время: " + w.time);
+      if (w.note) archive.push("Состояние мира: " + w.note);
+      Object.keys(w.items || {}).forEach((name) => archive.push("Предмет/владение: " + name + " — " + w.items[name]));
+      Object.keys(w.places || {}).forEach((name) => archive.push("Состояние локации: " + name + " — " + w.places[name]));
+    }
+    ((bm && bm.relations) || []).forEach((r) => {
+      if (r && r.a && r.b) archive.push("Отношения: " + r.a + " ↔ " + r.b + (r.type ? " (" + r.type + ")" : "") + ", оценка " + (typeof r.score === "number" ? r.score : 0));
+    });
+    Object.keys((bm && bm.knowledge) || {}).forEach((actor) => {
+      (bm.knowledge[actor] || []).forEach((k) => {
+        if (k && k.fact && k.veracity !== "contradicted") archive.push("Знание персонажа " + actor + ": " + k.fact + " [" + (k.veracity || "unknown") + "]");
+      });
+    });
+    (events || []).forEach((e) => { if (e && e.text) archive.push("[" + (e.veracity || "confirmed") + "/важность " + (e.importance || 3) + (e.when ? "/" + e.when : "") + (e.id ? "/" + e.id : "") + "] " + e.text); });
     const hist = (Array.isArray(history) ? history : (c.messages || [])).map((m) => {
       const role = m && m.role === "ai" ? "ПОВЕСТВОВАНИЕ" : "ИГРОК";
       return role + ": " + String((m && m.text) || (m && m.images && m.images.length ? "[прикреплено изображение]" : "")).trim();
-    }).filter((x) => !/:\s*$/.test(x));
+    }).filter((x) => !/:\\s*$/.test(x));
     const max = Math.max(3000, Math.floor(memoryContextBudget() * 0.72));
     const parts = []; let used = 0;
-    const add = (label, lines, share) => {
+    const add = (label, lines, share, newestFirst) => {
       const cap = Math.max(500, Math.floor(max * share)); let local = 0, selected = [];
       const list = Array.isArray(lines) ? lines : [lines];
-      for (let i = list.length - 1; i >= 0; i--) {
-        const line = String(list[i] || ""), cost = estimateTextTokens(line);
-        if (local + cost > cap && selected.length) continue;
-        selected.unshift(line); local += cost;
+      const ordered = newestFirst ? list.slice().reverse() : list.slice();
+      for (const raw of ordered) {
+        const line = String(raw || ""), cost = estimateTextTokens(line);
+        if (local + cost > cap) continue;
+        selected.push(line); local += cost;
       }
-      const block = label + ":\n" + selected.join("\n"), cost = estimateTextTokens(block);
+      if (newestFirst) selected.reverse();
+      const block = label + ":\\n" + selected.join("\\n"), cost = estimateTextTokens(block);
       if (used + cost <= max) { parts.push(block); used += cost; }
-      else { const room = Math.max(0, max - used); const clipped = String(block).slice(-room * 3); if (clipped) { parts.push(clipped); used += estimateTextTokens(clipped); } }
+      else { const room = Math.max(0, max - used); const clipped = String(block).slice(0, room * 3); if (clipped) { parts.push(clipped); used += estimateTextTokens(clipped); } }
     };
-    add("КАРТОЧКИ И ПРАВИЛА МИРА", cards, 0.25);
-    add("ОБЩАЯ ПАМЯТЬ И АРХИВ СОБЫТИЙ", archive, 0.25);
-    add("ПОЛНАЯ ИСТОРИЯ ЧАТА (последние события важнее)", hist, 0.55);
-    return parts.join("\n\n");
+    add("КАРТОЧКИ И ПРАВИЛА МИРА (источник истины)", cards, 0.30, false);
+    add("ДОЛГОСРОЧНАЯ ПАМЯТЬ: СОСТОЯНИЕ, ОТНОШЕНИЯ, ЗНАНИЯ И АРХИВ", archive, 0.38, true);
+    add("ПОЛНАЯ ИСТОРИЯ ЧАТА (последние события важнее)", hist, 0.48, true);
+    return parts.join("\\n\\n");
   }
   function estimateNarrativeUsage(c) {
     let source = "";
@@ -4375,8 +4394,8 @@
   /* Последнее рассуждение модели (reasoning). Нестабильно по провайдерам:
      OpenRouter отдаёт message/delta.reasoning (+reasoning_details), другие —
      reasoning_content; чего нет — того нет, в toggle покажем заглушку. */
-  async function prepareNarrativeMemory(c, history) {
-    const localSource = memorySourceText(c, history);
+  async function prepareNarrativeMemory(c, history, branchId) {
+    const localSource = memorySourceText(c, history, branchId);
     const fallback = "КОНТЕКСТ ИЗ ПАМЯТИ (локальная выборка):\n" + localSource.slice(-24000);
     try {
       const mm = memoryModelConfig(), ep = mm && mm.ep, model = mm && mm.model;
@@ -5162,7 +5181,7 @@
     }, 200) : null;
     if (apiOk) {
       try {
-        const memoryBrief = await prepareNarrativeMemory(reqCtx.c, histSnap);
+        const memoryBrief = await prepareNarrativeMemory(reqCtx.c, histSnap, reqCtx.branch);
         const res = await callApi(ep, model, histSnap, (ev) => {
           if (ev.reasoning) {
             const lb = wrap.querySelector(".thinkLiveBody");
@@ -5180,7 +5199,7 @@
         reply = res.text; reasoning = res.reasoning;
       } catch (e) {
         try {
-          const memoryBrief = await prepareNarrativeMemory(reqCtx.c, histSnap);
+          const memoryBrief = await prepareNarrativeMemory(reqCtx.c, histSnap, reqCtx.branch);
           reply = await callApi(ep, model, histSnap, null, memoryBrief); reasoning = callApiReasoning;
         }
         catch (e2) { reply = null; }
