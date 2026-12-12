@@ -1351,14 +1351,25 @@
   }
   .tabPill.active { background: #222b4d; }
   .profileCard {
-    border: 1px solid #2a3454;
-    border-radius: 10px;
-    padding: 12px;
-    margin-top: 10px;
+    border: 1px solid var(--bg-ter,#2a3454);
+    border-radius: 14px;
+    padding: 15px;
+    margin-top: 12px;
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 7px;
+    background: linear-gradient(145deg, var(--bg-sec,#171c31), var(--bg-main,#0e1220));
   }
+  .profileIntro { padding: 3px 1px 9px; margin-bottom: 3px; border-bottom: 1px solid var(--bg-ter,#2a3454); }
+  .profileIntroTitle { color: var(--text-main,#e2e6f5); font-size: 14px; font-weight: 700; }
+  .profileIntroHint { color: var(--text-muted,#9aa3c2); font-size: 12px; line-height: 1.5; margin-top: 5px; }
+  .avaActions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; min-width:0; }
+  .profileActions { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; margin-top:5px; }
+  .profileActions #saveProfileBtn { margin:0; min-height:42px; }
+  .profileStatus { min-height:16px; color:var(--text-muted,#9aa3c2); font-size:11px; }
+  .profileStatus.ok { color:#78c99a; }
+  .profileStatus.error { color:#f08b8b; }
+  #deleteProfileBtn { min-height:42px; }
   .avaRow { display: flex; align-items: center; gap: 10px; margin-top: 2px; }
   .avaPrev {
     width: 38px; height: 38px; min-width: 38px;
@@ -1962,14 +1973,21 @@
     <div class="tabsRow" id="profileTabs"></div>
 
     <div class="profileCard">
+      <div class="profileIntro">
+        <div class="profileIntroTitle">Личные данные профиля</div>
+        <div class="profileIntroHint">Эти настройки определяют, как ИИ обращается к игроку и какую информацию о нём учитывает.</div>
+      </div>
       <div class="fLabel" style="margin-top:0;" data-lng="profTabName">Название профиля (имя вкладки)</div>
-      <input class="fInput" id="profNameInput">
+      <input class="fInput" id="profNameInput" maxlength="40" autocomplete="off" placeholder="Например: Основной профиль">
       <div class="fLabel" data-lng="profAvatar">Аватар профиля</div>
       <div class="avaRow">
         <div class="avaPrev" id="avaPrev">U</div>
-        <label class="fileLbl" for="avaFile" data-lng="chooseFile">Выберите файл</label>
-        <input type="file" id="avaFile" accept="image/*" hidden>
-        <span class="fileName" id="avaFileName">Файл не выбран</span>
+        <div class="avaActions">
+          <label class="fileLbl" for="avaFile" data-lng="chooseFile">Выберите файл</label>
+          <button class="miniBtn" id="removeProfileAvatar" type="button">Убрать аватар</button>
+          <input type="file" id="avaFile" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
+          <span class="fileName" id="avaFileName">Файл не выбран</span>
+        </div>
       </div>
       <div id="cropWrap" hidden>
         <div id="cropBox"><img id="cropImg" alt=""><div id="cropSel"></div></div>
@@ -1978,11 +1996,15 @@
           <button class="freshBtn" id="cropOk" type="button" data-lng="cropOk">Готово</button>
         </div>
       </div>
-      <div class="fLabel" data-lng="chatNameLbl">Название чата</div>
-      <input class="fInput" id="profChatInput">
-      <div class="fLabel" data-lng="sysPrompt">Контекст системного промпта (описание)</div>
-      <textarea class="fTextarea" id="profSysInput" placeholder="Информация о вас, применяемая ко всем чатам с этим профилем..."></textarea>
-      <button id="saveProfileBtn" type="button" data-lng="saveProfile">Сохранить профиль</button>
+      <div class="fLabel" data-lng="chatNameLbl">Имя игрока в чате</div>
+      <input class="fInput" id="profChatInput" maxlength="40" autocomplete="off" placeholder="Например: Алекс">
+      <div class="fLabel" data-lng="sysPrompt">Информация о игроке для ИИ</div>
+      <textarea class="fTextarea" id="profSysInput" maxlength="5000" rows="5" placeholder="Например: внешность, характер, предпочтения и важные сведения. Эти данные будут передаваться ИИ в чатах с этим профилем."></textarea>
+      <div class="profileActions">
+        <button id="saveProfileBtn" type="button" data-lng="saveProfile">Сохранить профиль</button>
+        <button id="deleteProfileBtn" class="miniBtn danger" type="button">Удалить профиль</button>
+      </div>
+      <div id="profileStatus" class="profileStatus" role="status" aria-live="polite"></div>
     </div>
   </div>
 </div>
@@ -6462,19 +6484,46 @@
     }
   };
   document.getElementById("addProfileBtn").onclick = () => {
+    if (!Array.isArray(set.profiles)) set.profiles = [];
     const id = "p" + Date.now();
-    set.profiles.push({ id, name: "Профиль " + (set.profiles.length + 1), chatName: "User", avatar: null, avatarName: "", system: "" });
+    const ru = !set.ui || set.ui.lang !== "en";
+    set.profiles.push({ id, name: (ru ? "Профиль " : "Profile ") + (set.profiles.length + 1), chatName: "User", avatar: null, avatarName: "", system: "" });
     set.activeProfileId = id;
-    saveSet(); renderSettings();
-  };
-  document.getElementById("saveProfileBtn").onclick = (e) => {
-    const p = activeProfile();
-    p.name = profNameInput.value.trim() || p.name;
-    p.chatName = profChatInput.value.trim() || "User";
-    p.system = profSysInput.value || "";
     saveSet(); renderSettings(); renderMsgs();
-    e.target.innerHTML = esc(T("savedOk")) + " " + ic("check");
-    setTimeout(() => { e.target.textContent = T("saveProfile"); }, 1200);
+    const st = document.getElementById("profileStatus");
+    if (st) { st.className = "profileStatus ok"; st.textContent = ru ? "Новый профиль создан." : "New profile created."; }
+  };
+  document.getElementById("saveProfileBtn").onclick = () => {
+    const p = activeProfile();
+    if (!p) return;
+    p.name = profNameInput.value.trim().slice(0, 40) || p.name;
+    p.chatName = profChatInput.value.trim().slice(0, 40) || "User";
+    p.system = String(profSysInput.value || "").slice(0, 5000);
+    saveSet(); renderSettings(); renderMsgs();
+    const st = document.getElementById("profileStatus");
+    if (st) { st.className = "profileStatus ok"; st.textContent = T("savedOk") + " ✓"; }
+  };
+  document.getElementById("deleteProfileBtn").onclick = () => {
+    const p = activeProfile();
+    if (!p || !Array.isArray(set.profiles)) return;
+    const ru = !set.ui || set.ui.lang !== "en";
+    if (set.profiles.length <= 1) {
+      const st = document.getElementById("profileStatus");
+      if (st) { st.className = "profileStatus error"; st.textContent = ru ? "Нельзя удалить последний профиль." : "The last profile cannot be deleted."; }
+      return;
+    }
+    if (!confirm(ru ? "Удалить профиль «" + (p.name || "Без названия") + "»? Это действие нельзя отменить." : "Delete profile “" + (p.name || "Untitled") + "”? This cannot be undone.")) return;
+    set.profiles = set.profiles.filter((x) => x.id !== p.id);
+    set.activeProfileId = set.profiles[0].id;
+    saveSet(); renderSettings(); renderMsgs();
+  };
+  document.getElementById("removeProfileAvatar").onclick = () => {
+    const p = activeProfile();
+    if (!p) return;
+    p.avatar = null; p.avatarName = "";
+    saveSet(); renderSettings(); renderMsgs();
+    const st = document.getElementById("profileStatus");
+    if (st) { st.className = "profileStatus ok"; st.textContent = (!set.ui || set.ui.lang !== "en") ? "Аватар удалён." : "Avatar removed."; }
   };
   let cropSrcName = "";
   function openCropper(dataUrl, fileName) {
@@ -6533,17 +6582,28 @@
     cv.width = 256; cv.height = 256;
     cv.getContext("2d").drawImage(img, sx, sy, ss, ss, 0, 0, 256, 256);
     const p = activeProfile();
-    p.avatar = cv.toDataURL("image/png");
+    p.avatar = cv.toDataURL("image/jpeg", 0.86);
     p.avatarName = cropSrcName;
     saveSet(); renderSettings(); renderMsgs();
     document.getElementById("cropWrap").hidden = true;
     avaFile.value = "";
   };
   avaFile.addEventListener("change", () => {
-    const f = avaFile.files[0];
+    const f = avaFile.files && avaFile.files[0];
     if (!f) return;
+    const ru = !set.ui || set.ui.lang !== "en";
+    const st = document.getElementById("profileStatus");
+    if (!/^image\\/(png|jpeg|webp|gif)$/i.test(f.type || "")) {
+      if (st) { st.className = "profileStatus error"; st.textContent = ru ? "Выбери изображение PNG, JPG, WEBP или GIF." : "Choose a PNG, JPG, WEBP or GIF image."; }
+      avaFile.value = ""; return;
+    }
+    if (f.size > 12 * 1024 * 1024) {
+      if (st) { st.className = "profileStatus error"; st.textContent = ru ? "Файл слишком большой. Максимум — 12 МБ." : "File is too large. Maximum size is 12 MB."; }
+      avaFile.value = ""; return;
+    }
     const rd = new FileReader();
     rd.onload = () => openCropper(String(rd.result), f.name);
+    rd.onerror = () => { if (st) { st.className = "profileStatus error"; st.textContent = ru ? "Не удалось прочитать изображение." : "Could not read the image."; } };
     rd.readAsDataURL(f);
   });
 
