@@ -3215,11 +3215,12 @@
       if (!a || !b || a.toLowerCase() === b.toLowerCase() || !type) return;
       const existing = (bm.relations || []).find((x) => (x.a === a && x.b === b) || (x.a === b && x.b === a));
       if (existing && eventId && (existing.evidence || []).includes(eventId)) return;
-      const delta = Math.max(-2, Math.min(2, Number.isFinite(+rel.delta) ? +rel.delta : 0));
+      const delta = existing && !eventId ? 0 : Math.max(-2, Math.min(2, Number.isFinite(+rel.delta) ? +rel.delta : 0));
       if (!existing && delta === 0) return;
+      const oldType = existing && existing.type;
       const before = (bm.relations || []).length;
       upsertRelation(c, bid, a, b, type, delta, eventId);
-      if ((bm.relations || []).length !== before || delta !== 0 || (existing && type !== existing.type)) changed = true;
+      if ((bm.relations || []).length !== before || delta !== 0 || (existing && type !== oldType)) changed = true;
     });
     if (Array.isArray(data.knowledge)) data.knowledge.slice(0, 8).forEach((kn) => {
       const actor = String(kn && kn.actor || "").trim().slice(0, 80), fact = String(kn && kn.fact || "").trim().slice(0, 300);
@@ -3230,6 +3231,23 @@
     });
     if (changed) { saveChats(); try { if (!document.getElementById("memOverlay").hidden && active() === c) renderMem(); } catch (e) {} }
     return changed;
+  }
+  async function backfillMemoryFromHistory(c, bid) {
+    try {
+      const bm = branchMem(c, bid);
+      if (!bm || bm.autoBackfillDone) return;
+      const msgs = (c.messages || []).slice(-18);
+      if (!msgs.length) return;
+      const playerText = msgs.filter((m) => m && m.role !== "ai").map((m) => "ИГРОК: " + String(m.text || "")).join("\n").slice(-5000);
+      const replyText = msgs.filter((m) => m && m.role === "ai").map((m) => "ПОВЕСТВОВАНИЕ: " + String(m.text || "")).join("\n").slice(-6500);
+      if (!playerText && !replyText) return;
+      const structured = await extractStructuredMemory(c, bid, playerText, replyText);
+      if (!structured) return;
+      applyStructuredMemory(c, bid, structured, "");
+      bm.autoBackfillDone = true;
+      saveChats();
+      if (active() === c && !document.getElementById("memOverlay").hidden) renderMem();
+    } catch (e) {}
   }
   async function summarizeReply(text) {
     const fb = { when: "", text: factFallback(text) };
@@ -4363,6 +4381,8 @@
   function openMem() {
     renderMem();
     document.getElementById("memOverlay").hidden = false;
+    const c = active();
+    if (c) backfillMemoryFromHistory(c, c.current || "main");
   }
   document.getElementById("memCtxBtn").onclick = () => openMem();
   document.getElementById("forksSw").onclick = () => {
