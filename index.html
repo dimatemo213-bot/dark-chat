@@ -4396,7 +4396,8 @@
      reasoning_content; чего нет — того нет, в toggle покажем заглушку. */
   async function prepareNarrativeMemory(c, history, branchId) {
     const localSource = memorySourceText(c, history, branchId);
-    const fallback = "КОНТЕКСТ ИЗ ПАМЯТИ (локальная выборка):\n" + localSource.slice(-24000);
+    const fallback = "КОНТЕКСТ ИЗ ПАМЯТИ (локальная выборка; карточки, состояние мира, отношения, знания, архив и история):\n" +
+      localSource.slice(0, 9000) + (localSource.length > 24000 ? "\n[...середина сокращена...]\n" : "") + localSource.slice(-15000);
     try {
       const mm = memoryModelConfig(), ep = mm && mm.ep, model = mm && mm.model;
       if (!ep || !model || !(set.memoryKey || /pollinations/i.test(ep.baseURL || "") || /free/i.test(ep.name || ""))) return fallback;
@@ -4415,7 +4416,11 @@
         : "You are the separate MEMORY MODEL, not the narrator. Analyze world cards, rules, chat history and memory archive. Prepare a compact but informative brief for another model: character names, appearance and stable traits; relationships and changes; actual events in correct chronology; locations, items, promises, character knowledge, unresolved plot threads and current scene. Distinguish confirmed facts from assumptions. Do not invent facts, continue the scene, write prose or control characters. Flag contradictions and prefer later confirmed records. Output only a structured brief for the narrative model.";
       const maxInput = Math.max(3000, Math.floor(memoryContextBudget() * 0.72));
       let input = localSource;
-      while (estimateTextTokens(input) > maxInput && input.length > 3000) input = input.slice(Math.floor(input.length * 0.08));
+      while (estimateTextTokens(input) > maxInput && input.length > 3000) {
+        const keepHead = Math.floor(input.length * 0.38);
+        const keepTail = Math.floor(input.length * 0.38);
+        input = input.slice(0, keepHead) + "\n[...середина сокращена; сохранены карточки и наиболее поздние сведения...]\n" + input.slice(-keepTail);
+      }
       const response = await fetch(url, { method: "POST", headers, body: JSON.stringify({
         model: model.id, max_tokens: Math.min(2200, Math.max(700, Math.floor(memoryContextBudget() * 0.06))),
         temperature: 0.2, messages: [{ role: "system", content: system }, { role: "user", content: input }]
