@@ -6946,11 +6946,34 @@
       const d = document.createElement("div");
       d.className = "loreItem";
       const dot = (loreTab === "world" && firedIds && x.id && firedIds.has(x.id)) ? '<span class="ctxDot" title="' + esc(T("ctxOn")) + '"></span>' : "";
-      d.innerHTML = dot + (x.img ? '<img src="' + x.img + '">' : "") +
-        '<div><div class="liT">' + esc(x.name || "—") + "</div>" +
-        ((loreTab === "world" && x.trig) ? '<div class="liTrig">' + esc(x.trig) + "</div>" : "") +
-        '<div class="liD">' + esc(x.text || "") + "</div></div>";
+      if (dot) d.insertAdjacentHTML("afterbegin", dot);
+      if (x.img && loreTab === "world") {
+        const im = document.createElement("img");
+        im.src = String(x.img);
+        im.alt = "";
+        im.loading = "lazy";
+        d.appendChild(im);
+      }
+      const body = document.createElement("div");
+      const title = document.createElement("div");
+      title.className = "liT";
+      title.textContent = x.name || "—";
+      body.appendChild(title);
+      if (loreTab === "world" && x.trig) {
+        const triggers = document.createElement("div");
+        triggers.className = "liTrig";
+        triggers.textContent = x.trig;
+        body.appendChild(triggers);
+      }
+      const desc = document.createElement("div");
+      desc.className = "liD";
+      desc.textContent = x.text || "";
+      body.appendChild(desc);
+      d.appendChild(body);
+      d.setAttribute("role", "button");
+      d.tabIndex = 0;
       d.onclick = () => openCardModal(loreTab, x);
+      d.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openCardModal(loreTab, x); } };
       box.appendChild(d);
     });
   }
@@ -6963,7 +6986,9 @@
     editingCard = card ? { tab, id: card.id } : null;
     refImg = (card && card.img) || null;
     document.getElementById("cardSub").textContent = tab === "instr" ? T("instrSub") : T("worldSub");
-    document.getElementById("cardTitle").textContent = T("createCard");
+    document.getElementById("cardTitle").textContent = card
+      ? ((((set && set.ui && set.ui.lang) || "ru") === "ru") ? "Редактировать карточку" : "Edit card")
+      : T("createCard");
     document.getElementById("cardName").value = (card && card.name) || "";
     document.getElementById("cardText").value = (card && card.text) || "";
     document.getElementById("trigRow").hidden = tab !== "world";
@@ -6981,8 +7006,9 @@
     const name = document.getElementById("cardName").value.trim();
     const text = document.getElementById("cardText").value.trim();
     const trig = document.getElementById("cardTrig").value.trim();
-    if (!name && !text) return;
+    if (!name && !text) { alert(T("cardNeed")); document.getElementById("cardName").focus(); return; }
     const c = active();
+    if (!c) { alert((((set && set.ui && set.ui.lang) || "ru") === "ru") ? "Сначала открой чат." : "Open a chat first."); return; }
     const lore = chatLore(c);
     if (editingCard) {
       const x = (lore[editingCard.tab] || []).find((y) => y.id === editingCard.id);
@@ -7414,12 +7440,12 @@
       const hist = msgs.slice(-15).map((m) => String(m.text).slice(0, 400)).join("\n").slice(0, 4000);
       const existCards = (lore.world || []).filter((x) => x && x.name).slice(0, 12).map((x) => x.name).join(", ");
       const existRules = (lore.instr || []).filter((x) => x && x.name).slice(0, 12).map((x) => x.name).join(", ");
-      /* 2. Пробуем сгенерировать через API общим запросом */
-      let am = null;
-      try { am = activeModel(); } catch (e) {}
-      const ep = (am && am.ep) || activeEndpoint();
-      const model = (am && am.model) || (ep && ep.models[0]);
-      const can = !!(ep && endpointUrl(ep) && (ep.key || /pollinations/i.test(ep.baseURL || "") || /free/i.test(ep.name || "")));
+      /* 2. Карточки анализирует отдельная модель памяти, не модель повествования. */
+      const mm = memoryModelConfig();
+      const ep = mm && mm.ep;
+      const model = mm && mm.model;
+      const memoryKey = String(set.memoryKey || "").trim();
+      const can = !!(ep && model && endpointUrl(ep) && (memoryKey || /pollinations/i.test(ep.baseURL || "") || /free/i.test(ep.name || "")));
       let got = null;
       if (can) {
         const parts = [];
@@ -7437,7 +7463,31 @@
         if (existRules) parts.push("Existing instructions: " + existRules);
         if (hist) parts.push("Recent chat:\n" + hist);
         try {
-          const raw = await callApi(ep, model, [{ role: "user", text: parts.join("\n\n") }]);
+          const headers = { "Content-Type": "application/json" };
+          if (memoryKey) {
+            const auth = ep.auth || "Authorization: Bearer <key>";
+            if (auth.indexOf("api-key") === 0) headers["api-key"] = memoryKey;
+            else if (auth.indexOf("x-api-key") === 0) headers["x-api-key"] = memoryKey;
+            else if (auth === "Authorization: <key>") headers.Authorization = memoryKey;
+            else headers.Authorization = "Bearer " + memoryKey;
+          }
+          const response = await fetch(endpointUrl(ep), {
+            method: "POST",
+            headers,
+            body: JSON.stringify({
+              model: model.id,
+              max_tokens: 1400,
+              temperature: 0.35,
+              messages: [
+                { role: "system", content: "Ты модель памяти. Создавай постоянные справочные карточки, а не продолжай сюжет. Учитывай только подтверждённые сведения из истории, карточек и описания мира. Не выдумывай факты, если они не заданы. Верни только корректный JSON без Markdown." },
+                { role: "user", content: parts.join("\n\n") }
+              ]
+            })
+          });
+          try { moveCost++; } catch (e) {}
+          if (!response.ok) throw new Error("HTTP " + response.status);
+          const payload = await response.json();
+          const raw = payload && payload.choices && payload.choices[0] && payload.choices[0].message && payload.choices[0].message.content || "";
           const m = String(raw || "").match(/\{[\s\S]*\}/);
           if (m) { try { got = JSON.parse(m[0]); } catch (e) { got = { text: String(raw).trim() }; } }
           else if (String(raw || "").trim()) got = { text: String(raw).trim() };
@@ -7477,19 +7527,34 @@
       try {
         const j = JSON.parse(String(rd.result));
         const c = active(); const lore = chatLore(c);
+        let imported = 0;
         ["instr", "world"].forEach((k) => {
           if (Array.isArray(j[k])) j[k].forEach((x) => {
-            if (x && (x.name || x.text)) lore[k].unshift({ id: "l" + Date.now() + Math.floor(Math.random() * 1e6), name: String(x.name || "").slice(0, 80), text: String(x.text || ""), img: x.img || null, date: today() });
+            if (!x || (!x.name && !x.text)) return;
+            lore[k].unshift({
+              id: String(x.id || ("l" + Date.now() + Math.floor(Math.random() * 1e9))),
+              name: String(x.name || "").slice(0, 80),
+              text: String(x.text || ""),
+              img: k === "world" && typeof x.img === "string" ? x.img : null,
+              trig: k === "world" ? String(x.trig || "") : "",
+              date: String(x.date || today())
+            });
+            imported++;
           });
         });
         saveChats(); renderLore();
-      } catch (err) {}
+        if (!imported) alert((((set && set.ui && set.ui.lang) || "ru") === "ru") ? "В JSON не найдены карточки для импорта." : "No cards found in the JSON file.");
+      } catch (err) {
+        alert((((set && set.ui && set.ui.lang) || "ru") === "ru") ? "Не удалось импортировать файл. Проверь формат JSON." : "Import failed. Check the JSON format.");
+      }
     };
     rd.readAsText(f);
     document.getElementById("loreImpFile").value = "";
   });
   document.getElementById("loreExpBtn").onclick = () => {
-    const c = active(); const lore = chatLore(c);
+    const c = active();
+    if (!c) { alert((((set && set.ui && set.ui.lang) || "ru") === "ru") ? "Сначала открой чат." : "Open a chat first."); return; }
+    const lore = chatLore(c);
     const blob = new Blob([JSON.stringify({ name: c.name, instr: lore.instr, world: lore.world }, null, 2)], { type: "application/json" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
