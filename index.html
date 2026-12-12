@@ -5996,6 +5996,7 @@
         ] },
       { id: "openrouter", name: "OpenRouter", builtin: false, key: "", baseURL: "https://openrouter.ai/api/v1/", auth: AUTH_OPTS[0], logo: "По умолчанию (пользовательская конечная точка)", models: [
         { label: "Nemotron 3.5 Super VL (free, 1M)", id: "nvidia/nemotron-3.5-super-vl:free", reasoning: true, vision: true },
+        { label: "DeepSeek R1 0528 (free)", id: "deepseek/deepseek-r1-0528:free", reasoning: true, vision: false },
         { label: "Nemotron 3.5 Lightning (free, 1M)", id: "nvidia/nemotron-3.5-lightning:free", reasoning: true, vision: false },
         { label: "Grok 4.20 (2M)", id: "x-ai/grok-4.20", reasoning: true, vision: true },
         { label: "Llama 4 Scout (1.3M)", id: "meta-llama/llama-4-scout", reasoning: false, vision: true },
@@ -6004,7 +6005,7 @@
       ],
       activeProfileId: "default",
       profiles: [{ id: "default", name: "Default", chatName: "User", avatar: null, avatarName: "", system: "" }],
-      activeModelId: "nvidia/nemotron-3.5-super-vl:free",
+      activeModelId: "deepseek/deepseek-r1-0528:free",
       imgModel: IMG_MODEL_DEF,
       imgSrc: "pollinations", hfSpace: HF_SPACE_DEF, hfCustom: "", hfToken: "",
       ui: { styleMode: "Стандартный", editMode: false, web: false, group: false, theme: "dark", lang: "ru", scale: 100, sideHidden: false, gamesSort: "new", loreOpen: true, loreSort: "new", nsfwAll: true, nsfwCatalog: true }
@@ -6067,6 +6068,20 @@
   if (set.hfCustom == null) set.hfCustom = "";
   if (set.hfToken == null) set.hfToken = "";
   set.ui = Object.assign({ styleMode: "Стандартный", editMode: false, web: false, group: false, theme: "dark", lang: "ru", scale: 100, sideHidden: false, gamesSort: "new", loreOpen: true, loreSort: "new", nsfwAll: true, nsfwCatalog: true }, set.ui);
+  // Добавляем DeepSeek R1 0528 в OpenRouter и переводим старый стандартный выбор на неё.
+  try {
+    const or = set.endpoints.find((e) => e && e.id === "openrouter");
+    if (or) {
+      if (!Array.isArray(or.models)) or.models = [];
+      if (!or.models.some((m) => m && m.id === "deepseek/deepseek-r1-0528:free")) {
+        or.models.push({ label: "DeepSeek R1 0528 (free)", id: "deepseek/deepseek-r1-0528:free", reasoning: true, vision: false });
+      }
+      if (set.activeEndpointId === "openrouter" && set.activeModelId === "nvidia/nemotron-3.5-super-vl:free") {
+        set.activeModelId = "deepseek/deepseek-r1-0528:free";
+      }
+      saveSet();
+    }
+  } catch (e) {}
   if (!set.activeModelId) {
     const ep0 = set.endpoints.find((e) => e.id === set.activeEndpointId) || set.endpoints[0];
     set.activeModelId = (ep0 && ep0.models[0] && ep0.models[0].id) || "";
