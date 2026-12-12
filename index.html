@@ -3158,8 +3158,8 @@
         "\nОТВЕТ ПОВЕСТВОВАНИЯ: " + String(replyText || "").slice(-6500);
       const ru = !set.ui || (set.ui.lang || "ru") === "ru";
       const system = ru
-        ? "Ты — отдельная модель памяти ролевой игры. Извлеки ТОЛЬКО новые или уточнённые факты из последнего хода игрока и ответа повествования. Не выдумывай, не делай предположений о неизвестном. Не записывай художественные детали как факты. Сохраняй старые данные, если новые их явно не меняют. Связи добавляй только когда действие или отношение прямо выражено; участники должны быть известными именами из списка или явно названы в ходе. Знания привязывай к конкретному персонажу, которому факт стал известен; не записывай факт всем персонажам. Цели и открытые вопросы добавляй только если они прямо возникли. Для пустых/неизменившихся полей используй пустые строки или массивы. Ответь только валидным JSON без markdown: {\"working\":{\"summary\":\"краткое актуальное состояние сцены\",\"goals\":[],\"openQuestions\":[]},\"world\":{\"place\":\"\",\"time\":\"\",\"note\":\"\",\"items\":[{\"name\":\"\",\"quantity\":1}],\"places\":[{\"name\":\"\",\"state\":\"\"}]},\"relations\":[{\"a\":\"\",\"b\":\"\",\"type\":\"\",\"delta\":0}],\"knowledge\":[{\"actor\":\"\",\"fact\":\"\",\"veracity\":\"confirmed\"}]}."
-        : "You are the separate roleplay MEMORY model. Extract ONLY new or clarified facts from the latest player turn and narrator reply. Never invent or assume unknown facts. Preserve existing data unless the new text explicitly changes it. Add relationships only when directly expressed; participants must be known names or explicitly named in the turn. Attach knowledge to the specific character who learned it. Add goals/open questions only when explicitly raised. Return only valid JSON with keys working(summary,goals,openQuestions), world(place,time,note,items:[{name,quantity}],places:[{name,state}]), relations:[{a,b,type,delta}], knowledge:[{actor,fact,veracity}]. Use empty strings/arrays for unchanged fields.";
+        ? "Ты — отдельная модель памяти ролевой игры. Извлеки ТОЛЬКО новые или уточнённые факты из последнего хода игрока и ответа повествования. Не выдумывай, не делай предположений о неизвестном. Не записывай художественные детали как факты. Сохраняй старые данные, если новые их явно не меняют. Связи добавляй только когда действие или отношение прямо выражено; участники должны быть известными именами из списка или явно названы в ходе. Знания привязывай к конкретному персонажу, которому факт стал известен; не записывай факт всем персонажам. Заполняй все подходящие разделы: рабочую сводку и активные цели/вопросы; место, время, состояние мира, предметы и состояния локаций; отношения между персонажами; знания конкретных персонажей. Не оставляй раздел пустым, если в источнике есть подтверждённые сведения для него. Цели и открытые вопросы добавляй только если они прямо возникли. Для пустых/неизменившихся полей используй пустые строки или массивы. Не дублируй уже существующие записи и не меняй факты без прямого основания. Ответь только валидным JSON без markdown: {\"working\":{\"summary\":\"краткое актуальное состояние сцены\",\"goals\":[],\"openQuestions\":[]},\"world\":{\"place\":\"\",\"time\":\"\",\"note\":\"\",\"items\":[{\"name\":\"\",\"quantity\":1}],\"places\":[{\"name\":\"\",\"state\":\"\"}]},\"relations\":[{\"a\":\"\",\"b\":\"\",\"type\":\"\",\"delta\":0}],\"knowledge\":[{\"actor\":\"\",\"fact\":\"\",\"veracity\":\"confirmed\"}]}."
+        : "You are the separate roleplay MEMORY model. Extract ONLY new or clarified facts from the latest player turn and narrator reply. Never invent or assume unknown facts. Preserve existing data unless the new text explicitly changes it. Add relationships only when directly expressed; participants must be known names or explicitly named in the turn. Attach knowledge to the specific character who learned it. Populate every applicable section: working summary/goals/questions; world location/time/state/items/place states; character relationships; and knowledge attached to the specific character. Do not leave a section empty when the source contains supported facts for it. Add goals/open questions only when explicitly raised. Use empty strings/arrays for unchanged fields. Do not duplicate existing entries or change facts without direct evidence. Return only valid JSON with keys working(summary,goals,openQuestions), world(place,time,note,items:[{name,quantity}],places:[{name,state}]), relations:[{a,b,type,delta}], knowledge:[{actor,fact,veracity}]. Use empty strings/arrays for unchanged fields.";
       const headers = { "Content-Type": "application/json" }, key = String(set.memoryKey || "").trim();
       if (key) {
         const auth = ep.auth || "Authorization: Bearer <key>";
@@ -5621,13 +5621,24 @@
           void ev;
         } catch (e) {}
         // Автоматически заполняем структурные разделы отдельной моделью памяти.
+        // Порядковый номер защищает от ситуации, когда медленный ответ старого хода
+        // приходит позже нового и перезаписывает более свежие сведения.
         try {
+          if (!targetC._memoryExtractSeq || typeof targetC._memoryExtractSeq !== "object") targetC._memoryExtractSeq = {};
+          const extractSeq = (targetC._memoryExtractSeq[targetBranch] || 0) + 1;
+          targetC._memoryExtractSeq[targetBranch] = extractSeq;
           extractStructuredMemory(targetC, targetBranch, targetPlayerText, reply).then((structured) => {
             if (!structured) return;
             try {
+              if (!state.chats.includes(targetC)) return;
+              if (!targetC._memoryExtractSeq || targetC._memoryExtractSeq[targetBranch] !== extractSeq) return;
               const liveBm = branchMem(targetC, targetBranch);
               const sourceEvent = liveBm && (liveBm.events || []).find((x) => x && x.msgIdx === targetReplyIdx && x.source === "ai-summary");
-              applyStructuredMemory(targetC, targetBranch, structured, sourceEvent && sourceEvent.id || "");
+              const changed = applyStructuredMemory(targetC, targetBranch, structured, sourceEvent && sourceEvent.id || "");
+              if (changed) {
+                saveChats();
+                if (!document.getElementById("memOverlay").hidden && active() === targetC && (targetC.current || "main") === targetBranch) renderMem();
+              }
             } catch (e4) {}
           }).catch(() => {});
         } catch (e3) {}
